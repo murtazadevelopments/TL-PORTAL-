@@ -203,8 +203,10 @@ async function loadMonthlyBuckets(ownerUserId) {
 }
 
 /**
- * Pending leftover carries into the next month only when previous pending > 0.
- * Overspent months (pending ≤ 0) start the next month fresh aside from new additions.
+ * Any non-zero pending (surplus or overspend) carries into the next month.
+ * Dashboard Total Amount = this month's additions only (never the carried pending).
+ * Pending Amount = Total − Used + last-month pending
+ * (so -433 overspend reduces pending until new funds cover it).
  */
 function monthTotalsFromBuckets(buckets, monthKey) {
   const target = isMonthKey(monthKey) ? monthKey : karachiMonth();
@@ -216,9 +218,9 @@ function monthTotalsFromBuckets(buckets, monthKey) {
     let guard = 0;
     while (cursor < target && guard < 600) {
       const bucket = buckets.get(cursor) || { added: 0, used: 0 };
-      const total = roundMoney(carried + bucket.added);
-      const pending = roundMoney(total - bucket.used);
-      carried = pending > 0 ? pending : 0;
+      // Prior months: pending out = additions − used + carried in
+      const pending = roundMoney(bucket.added - bucket.used + carried);
+      carried = pending !== 0 ? pending : 0;
       cursor = nextMonthKey(cursor);
       guard += 1;
     }
@@ -226,15 +228,14 @@ function monthTotalsFromBuckets(buckets, monthKey) {
 
   const current = buckets.get(target) || { added: 0, used: 0 };
   const monthAdditions = roundMoney(current.added);
-  const totalAmount = roundMoney(carried + monthAdditions);
   const usedAmount = roundMoney(current.used);
-  const pendingAmount = roundMoney(totalAmount - usedAmount);
+  const pendingAmount = roundMoney(monthAdditions - usedAmount + carried);
 
   return {
     month_key: target,
     carried_forward: roundMoney(carried),
     month_additions: monthAdditions,
-    total_amount: totalAmount,
+    total_amount: monthAdditions,
     used_amount: usedAmount,
     pending_amount: pendingAmount,
     previous_month: previousMonthKey(target),
@@ -247,10 +248,17 @@ async function buildMonthSummary(ownerUserId, monthKey, entries = null) {
     entries || (await listEntriesForOwner(ownerUserId, key));
   const buckets = await loadMonthlyBuckets(ownerUserId);
   const totals = monthTotalsFromBuckets(buckets, key);
-  return summarize(monthEntries, totals.total_amount, {
+  const base = summarize(monthEntries, totals.month_additions, {
     carried_forward: totals.carried_forward,
     month_additions: totals.month_additions,
   });
+  return {
+    ...base,
+    // Keep Total = this month's additions; fold carry into Pending only.
+    pending_amount: roundMoney(
+      base.total_amount - base.used_amount + totals.carried_forward
+    ),
+  };
 }
 
 async function userHasPettyCashPermission(userId, role) {

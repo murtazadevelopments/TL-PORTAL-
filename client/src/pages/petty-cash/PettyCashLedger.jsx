@@ -238,7 +238,7 @@ export default function PettyCashLedger({ mode, holderUserId, backTo }) {
     () => monthLabel(previousMonthKey(month)),
     [month]
   );
-  const hasFundRows = carriedForward > 0 || fundAdditions.length > 0;
+  const hasFundRows = carriedForward !== 0 || fundAdditions.length > 0;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -574,7 +574,7 @@ export default function PettyCashLedger({ mode, holderUserId, backTo }) {
           />
         </label>
         <p className="petty-formula">
-          Pending amount = Total amount − Used amount. Positive pending carries into the next month.
+          Pending amount = Total amount − Used amount ± last month pending. Total is only this month’s additions.
         </p>
         <div className="petty-export">
           <button
@@ -671,11 +671,11 @@ export default function PettyCashLedger({ mode, holderUserId, backTo }) {
                 </tr>
               </thead>
               <tbody>
-                {carriedForward > 0 ? (
+                {carriedForward !== 0 ? (
                   <tr key="carried-forward">
                     <td>
-                      Brought forward
-                      {previousMonthName ? ` from ${previousMonthName}` : ''}
+                      Last month pending
+                      {previousMonthName ? ` (${previousMonthName})` : ''}
                     </td>
                     <td>{formatMoney(carriedForward)}</td>
                     {canEdit ? <td>—</td> : null}
