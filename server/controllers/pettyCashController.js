@@ -36,6 +36,27 @@ function parseMonth(value) {
   return isMonthKey(key) ? key : karachiMonth();
 }
 
+function roundMoney(value) {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+/** Next calendar month as YYYY-MM (UTC month arithmetic). */
+function nextMonthKey(monthKey) {
+  if (!isMonthKey(monthKey)) return monthKey;
+  const year = Number(monthKey.slice(0, 4));
+  const month = Number(monthKey.slice(5, 7));
+  const next = new Date(Date.UTC(year, month - 1 + 1, 1));
+  return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function previousMonthKey(monthKey) {
+  if (!isMonthKey(monthKey)) return monthKey;
+  const year = Number(monthKey.slice(0, 4));
+  const month = Number(monthKey.slice(5, 7));
+  const prev = new Date(Date.UTC(year, month - 1 - 1, 1));
+  return `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
 function attachmentDisposition(filename) {
   const ascii = filename.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, "'");
   const encoded = encodeURIComponent(filename);
@@ -112,18 +133,124 @@ function mapEntry(row) {
   };
 }
 
-function summarize(entries, fundTotal = 0) {
+function summarize(entries, fundTotal = 0, extras = {}) {
   const used = entries.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-  const total = Math.round((Number(fundTotal) || 0) * 100) / 100;
-  const usedAmount = Math.round(used * 100) / 100;
-  const pendingAmount = Math.round((total - usedAmount) * 100) / 100;
+  const total = roundMoney(fundTotal);
+  const usedAmount = roundMoney(used);
+  const pendingAmount = roundMoney(total - usedAmount);
   return {
     total_amount: total,
     used_amount: usedAmount,
     pending_amount: pendingAmount,
     items_amount: usedAmount,
     count: entries.length,
+    carried_forward: roundMoney(extras.carried_forward || 0),
+    month_additions: roundMoney(
+      extras.month_additions != null ? extras.month_additions : fundTotal
+    ),
   };
+}
+
+/**
+ * Month buckets of fund additions and spending for one owner (Asia/Karachi months).
+ * @returns {Promise<Map<string, { added: number, used: number }>>}
+ */
+async function loadMonthlyBuckets(ownerUserId) {
+  const { rows } = await pool.query(
+    `
+      SELECT month_key, kind, total
+      FROM (
+        SELECT
+          to_char(
+            COALESCE(occurred_at, created_at) AT TIME ZONE 'Asia/Karachi',
+            'YYYY-MM'
+          ) AS month_key,
+          'added'::text AS kind,
+          COALESCE(SUM(amount), 0)::numeric AS total
+        FROM petty_cash_fund_additions
+        WHERE owner_user_id = $1
+        GROUP BY 1
+
+        UNION ALL
+
+        SELECT
+          to_char(
+            COALESCE(occurred_at, created_at) AT TIME ZONE 'Asia/Karachi',
+            'YYYY-MM'
+          ) AS month_key,
+          'used'::text AS kind,
+          COALESCE(SUM(COALESCE(price, 0)), 0)::numeric AS total
+        FROM petty_cash_entries
+        WHERE owner_user_id = $1
+        GROUP BY 1
+      ) t
+      ORDER BY month_key ASC
+    `,
+    [ownerUserId]
+  );
+
+  const buckets = new Map();
+  for (const row of rows) {
+    const key = String(row.month_key || '');
+    if (!isMonthKey(key)) continue;
+    const current = buckets.get(key) || { added: 0, used: 0 };
+    const amount = roundMoney(row.total);
+    if (row.kind === 'added') current.added = amount;
+    if (row.kind === 'used') current.used = amount;
+    buckets.set(key, current);
+  }
+  return buckets;
+}
+
+/**
+ * Pending leftover carries into the next month only when previous pending > 0.
+ * Overspent months (pending ≤ 0) start the next month fresh aside from new additions.
+ */
+function monthTotalsFromBuckets(buckets, monthKey) {
+  const target = isMonthKey(monthKey) ? monthKey : karachiMonth();
+  const monthKeys = [...buckets.keys()].sort();
+  let carried = 0;
+
+  if (monthKeys.length) {
+    let cursor = monthKeys[0] < target ? monthKeys[0] : target;
+    let guard = 0;
+    while (cursor < target && guard < 600) {
+      const bucket = buckets.get(cursor) || { added: 0, used: 0 };
+      const total = roundMoney(carried + bucket.added);
+      const pending = roundMoney(total - bucket.used);
+      carried = pending > 0 ? pending : 0;
+      cursor = nextMonthKey(cursor);
+      guard += 1;
+    }
+  }
+
+  const current = buckets.get(target) || { added: 0, used: 0 };
+  const monthAdditions = roundMoney(current.added);
+  const totalAmount = roundMoney(carried + monthAdditions);
+  const usedAmount = roundMoney(current.used);
+  const pendingAmount = roundMoney(totalAmount - usedAmount);
+
+  return {
+    month_key: target,
+    carried_forward: roundMoney(carried),
+    month_additions: monthAdditions,
+    total_amount: totalAmount,
+    used_amount: usedAmount,
+    pending_amount: pendingAmount,
+    previous_month: previousMonthKey(target),
+  };
+}
+
+async function buildMonthSummary(ownerUserId, monthKey, entries = null) {
+  const key = parseMonth(monthKey);
+  const monthEntries =
+    entries || (await listEntriesForOwner(ownerUserId, key));
+  const buckets = await loadMonthlyBuckets(ownerUserId);
+  const totals = monthTotalsFromBuckets(buckets, key);
+  return summarize(monthEntries, totals.total_amount, {
+    carried_forward: totals.carried_forward,
+    month_additions: totals.month_additions,
+  });
 }
 
 async function userHasPettyCashPermission(userId, role) {
@@ -170,19 +297,6 @@ async function listEntriesForOwner(ownerUserId, monthKey = null) {
     params
   );
   return rows.map(mapEntry);
-}
-
-async function loadFundTotal(ownerUserId) {
-  const { rows } = await pool.query(
-    `
-      SELECT total_amount
-      FROM petty_cash_funds
-      WHERE owner_user_id = $1
-      LIMIT 1
-    `,
-    [ownerUserId]
-  );
-  return rows[0] ? Number(rows[0].total_amount) || 0 : 0;
 }
 
 async function listFundAdditionsForOwner(ownerUserId, monthKey = null) {
@@ -275,7 +389,7 @@ async function getMyLedger(req, res) {
     const owner = await loadOwnerProfile(req.user.id);
     const entries = await listEntriesForOwner(req.user.id, monthKey);
     const fundAdditions = await listFundAdditionsForOwner(req.user.id, monthKey);
-    const fundTotal = await loadFundTotal(req.user.id);
+    const summary = await buildMonthSummary(req.user.id, monthKey, entries);
     return res.json({
       owner: owner
         ? {
@@ -289,7 +403,7 @@ async function getMyLedger(req, res) {
       month_label: monthLabel(monthKey),
       entries,
       fund_additions: fundAdditions,
-      summary: summarize(entries, fundTotal),
+      summary,
       can_edit: true,
     });
   } catch (err) {
@@ -359,14 +473,16 @@ async function updateMyTotal(req, res) {
     const monthKey = parseMonth(req.body?.month || req.query?.month);
     const entries = await listEntriesForOwner(req.user.id, monthKey);
     const fundAdditions = await listFundAdditionsForOwner(req.user.id, monthKey);
+    const summary = await buildMonthSummary(req.user.id, monthKey, entries);
     return res.json({
-      total_amount: Number(fundRow.total_amount) || 0,
+      total_amount: summary.total_amount,
+      lifetime_total_amount: Number(fundRow.total_amount) || 0,
       added_amount: addAmount,
       addition: mapFundAddition(additionRow),
       fund_additions: fundAdditions,
       updated_at: fundRow.updated_at,
       month: monthKey,
-      summary: summarize(entries, Number(fundRow.total_amount) || 0),
+      summary,
       message: 'Amount added to total.',
     });
   } catch (err) {
@@ -618,13 +734,14 @@ async function updateMyFundAddition(req, res) {
     const monthKey = parseMonth(req.body?.month || req.query?.month);
     const entries = await listEntriesForOwner(req.user.id, monthKey);
     const fundAdditions = await listFundAdditionsForOwner(req.user.id, monthKey);
-    const total = Number(fundRow.total_amount) || 0;
+    const summary = await buildMonthSummary(req.user.id, monthKey, entries);
     return res.json({
       ok: true,
-      total_amount: total,
+      total_amount: summary.total_amount,
+      lifetime_total_amount: Number(fundRow.total_amount) || 0,
       fund_additions: fundAdditions,
       month: monthKey,
-      summary: summarize(entries, total),
+      summary,
       message: 'Amount updated.',
     });
   } catch (err) {
@@ -687,13 +804,14 @@ async function deleteMyFundAddition(req, res) {
     const monthKey = parseMonth(req.query?.month);
     const entries = await listEntriesForOwner(req.user.id, monthKey);
     const fundAdditions = await listFundAdditionsForOwner(req.user.id, monthKey);
-    const total = Number(fundRow.total_amount) || 0;
+    const summary = await buildMonthSummary(req.user.id, monthKey, entries);
     return res.json({
       ok: true,
-      total_amount: total,
+      total_amount: summary.total_amount,
+      lifetime_total_amount: Number(fundRow.total_amount) || 0,
       fund_additions: fundAdditions,
       month: monthKey,
-      summary: summarize(entries, total),
+      summary,
       message: 'Amount removed from total.',
     });
   } catch (err) {
@@ -838,7 +956,7 @@ async function getHolderLedger(req, res) {
     const monthKey = parseMonth(req.query.month);
     const entries = await listEntriesForOwner(ownerId, monthKey);
     const fundAdditions = await listFundAdditionsForOwner(ownerId, monthKey);
-    const fundTotal = await loadFundTotal(ownerId);
+    const summary = await buildMonthSummary(ownerId, monthKey, entries);
     return res.json({
       owner: {
         id: Number(owner.id),
@@ -850,7 +968,7 @@ async function getHolderLedger(req, res) {
       month_label: monthLabel(monthKey),
       entries,
       fund_additions: fundAdditions,
-      summary: summarize(entries, fundTotal),
+      summary,
       can_edit: false,
     });
   } catch (err) {
@@ -915,8 +1033,7 @@ async function exportMyLedger(req, res) {
     const monthKey = parseMonth(req.query.month);
     const owner = await loadOwnerProfile(req.user.id);
     const entries = await listEntriesForOwner(req.user.id, monthKey);
-    const fundTotal = await loadFundTotal(req.user.id);
-    const summary = summarize(entries, fundTotal);
+    const summary = await buildMonthSummary(req.user.id, monthKey, entries);
     const generatedBy = await resolveExportActorName(req.user.id);
     const ownerName = owner?.name || owner?.username || 'My petty cash';
 
@@ -976,8 +1093,7 @@ async function exportHolderLedger(req, res) {
     }
 
     const entries = await listEntriesForOwner(ownerId, monthKey);
-    const fundTotal = await loadFundTotal(ownerId);
-    const summary = summarize(entries, fundTotal);
+    const summary = await buildMonthSummary(ownerId, monthKey, entries);
     const generatedBy = await resolveExportActorName(req.user.id);
     const ownerName = owner.name || owner.username || 'Petty cash';
 

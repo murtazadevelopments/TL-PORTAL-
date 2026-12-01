@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const fontkit = require('@pdf-lib/fontkit');
-const { formatCnic } = require('./cnicFormat');
+const { maskCnic, maskTail } = require('./sensitiveFields');
 const { formatContactDisplay } = require('./contactFormat');
 
 const UNICODE_FONT_PATH = path.join(
@@ -136,7 +136,17 @@ function cellValue(row, key) {
     return formatDate(row[key]);
   }
   if (key === 'cnic_number') {
-    return formatCnic(row[key]) || '';
+    return maskCnic(row[key]) || '';
+  }
+  if (key === 'address') {
+    return row.address ? '••••' : '';
+  }
+  if (key === 'iban' || key === 'account_number') {
+    return maskTail(row[key], 4) || '';
+  }
+  if (key === 'bank_name' || key === 'account_title') {
+    // Full banking values are not included in general employee exports.
+    return '';
   }
   if (key === 'contact_number' || key === 'emergency_contact_number') {
     return formatContactDisplay(row[key]) || '';

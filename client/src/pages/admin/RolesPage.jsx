@@ -12,6 +12,8 @@ import {
 } from '../../utils/employeeScope';
 import './AdminDashboard.css';
 import '../../components/AssignRoleModal.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 function fullName(row) {
   return row?.name || '—';
@@ -226,7 +228,7 @@ export default function RolesPage() {
         setRole(data.role);
       } catch {
         if (!active) return;
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
       } finally {
         if (active) setChecking(false);

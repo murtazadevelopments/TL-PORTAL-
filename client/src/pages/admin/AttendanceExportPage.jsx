@@ -6,6 +6,8 @@ import { canAccessAdmin, hasPermission } from '../../utils/permissions';
 import { useFlashSuccess } from '../../utils/successPopup';
 import { describeEmployeeScope } from '../../utils/employeeScope';
 import './AdminDashboard.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 function describeAssignment(scope, ceo) {
   if (ceo) return 'CEO: every branch, team, and shift.';
@@ -194,7 +196,7 @@ export default function AttendanceExportPage() {
         setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
       } catch {
         if (!active) return;
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
       } finally {
         if (active) setChecking(false);

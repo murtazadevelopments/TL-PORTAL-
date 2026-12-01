@@ -1,6 +1,7 @@
 import api from '../api/client';
 import { isIosDevice, isStandalonePwa } from '../pwaInstall';
 import { showError } from './successPopup';
+import { isSignedIn } from './session';
 import {
   applicationServerKeyMatches,
   keyToB64u,
@@ -378,7 +379,7 @@ async function subscribeAndSave(vapidKey) {
 
 async function runEnsureBody({ silent, throttle }) {
   if (typeof window === 'undefined') return { ok: false, reason: 'ssr' };
-  if (!localStorage.getItem('token')) return { ok: false, reason: 'anon' };
+  if (!isSignedIn()) return { ok: false, reason: 'anon' };
   if (hasPushOptOut() && silent) return { ok: false, reason: 'opt-out' };
 
   if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
@@ -489,7 +490,7 @@ export async function enablePushNotifications(options = {}) {
 export async function enablePushNotificationsSafe() {
   try {
     if (hasPushOptOut()) return false;
-    if (!localStorage.getItem('token')) return false;
+    if (!isSignedIn()) return false;
     if (currentNotificationPermission() !== 'granted') return false;
     const result = await ensurePushSubscription({ silent: true, throttle: true });
     return Boolean(result?.ok);

@@ -4,6 +4,8 @@ import api from '../../api/client';
 import { useAuthUser } from '../../context/AuthUserContext';
 import { canAssignRoles } from '../../utils/permissions';
 import './AdminDashboard.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 function formatWhen(value) {
   if (!value) return '—';
@@ -50,7 +52,7 @@ export default function EmployeeExportLogsPage() {
         setRole(data.role);
       } catch {
         if (!active) return;
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
       } finally {
         if (active) setChecking(false);

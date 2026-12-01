@@ -1,7 +1,9 @@
 import { Navigate } from 'react-router';
+import { isSignedIn } from '../utils/session';
+
 
 function ProtectedRoute({ children }) {
-  const token = localStorage.getItem('token');
+  const token = isSignedIn();
   if (!token) return <Navigate to="/" replace />;
   return children;
 }

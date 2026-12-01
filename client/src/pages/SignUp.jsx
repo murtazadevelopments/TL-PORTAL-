@@ -12,6 +12,7 @@ import {
   formatCnic,
   normalizeCnicForSubmit,
 } from '../utils/cnicFormat';
+import { clearSignedIn } from '../utils/session';
 import {
   CONTACT_FORMAT_HINT,
   CONTACT_INVALID_MESSAGE,
@@ -174,7 +175,7 @@ function SignUp() {
 
       const { data } = await api.post('/api/auth/signup', body);
 
-      localStorage.removeItem('token');
+      clearSignedIn();
       setSuccess(data.message || 'Account created.');
     } catch (err) {
       const status = err.response?.status;

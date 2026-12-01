@@ -3,6 +3,8 @@ import { useNavigate, useOutletContext } from 'react-router';
 import api from '../../api/client';
 import '../admin/AdminDashboard.css';
 import './MessagesInbox.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 function relativeTime(iso) {
   if (!iso) return '—';
@@ -80,7 +82,7 @@ export default function MessagesInbox({ onUnreadChange }) {
       setMessages(Array.isArray(data.messages) ? data.messages : []);
     } catch (err) {
       if (err.response?.status === 401) {
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
         return;
       }

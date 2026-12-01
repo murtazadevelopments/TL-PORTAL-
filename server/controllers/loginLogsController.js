@@ -6,17 +6,10 @@ const { runLoginLogsPrune } = require('../jobs/loginLogsPrune');
 let extraColumnsReady = false;
 let ipPinsCleared = false;
 async function ensureLoginLogColumns() {
-  if (extraColumnsReady) return;
-  await pool.query(`
-    ALTER TABLE login_logs ADD COLUMN IF NOT EXISTS device TEXT;
-    ALTER TABLE login_logs ADD COLUMN IF NOT EXISTS city TEXT;
-    ALTER TABLE login_logs ADD COLUMN IF NOT EXISTS area TEXT;
-    ALTER TABLE login_logs ADD COLUMN IF NOT EXISTS country TEXT;
-    ALTER TABLE login_logs ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
-    ALTER TABLE login_logs ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
-    ALTER TABLE login_logs ADD COLUMN IF NOT EXISTS location_source TEXT;
-  `);
-  extraColumnsReady = true;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 async function recordLoginLog({

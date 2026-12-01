@@ -4,21 +4,17 @@ let ensured = false;
 let ensurePromise = null;
 
 async function runEnsureSalaryColumn() {
-  await pool.query(`
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS salary NUMERIC;
-  `);
-  ensured = true;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 async function ensureSalaryColumn() {
-  if (ensured) return;
-  if (!ensurePromise) {
-    ensurePromise = runEnsureSalaryColumn().catch((err) => {
-      ensurePromise = null;
-      throw err;
-    });
-  }
-  await ensurePromise;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 module.exports = { ensureSalaryColumn };

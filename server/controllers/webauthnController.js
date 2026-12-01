@@ -9,7 +9,6 @@ const pool = require('../config/db');
 const { attachReadableUrls } = require('../utils/storageUrls');
 const { frontendBaseUrl, PUBLIC_FRONTEND_URL } = require('../utils/frontendUrl');
 const { recordSuccessfulLogin } = require('../services/loginActivity');
-const jwt = require('jsonwebtoken');
 const { blockedLoginMessage } = require('../utils/accountStatus');
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -32,19 +31,7 @@ const USER_AUTH_COLUMNS = `
   password
 `;
 
-function signToken(user) {
-  return jwt.sign(
-    {
-      id: user.id,
-      employee_id: user.employee_id,
-      username: user.username,
-      email: user.email,
-      role: user.role,
-    },
-    process.env.JWT_SECRET,
-    { expiresIn: '7d' }
-  );
-}
+const { createAuthSession } = require('../utils/authSessions');
 
 function omitPassword(row) {
   if (!row) return null;
@@ -524,10 +511,11 @@ async function loginVerify(req, res) {
     }
 
     const safeUser = await attachReadableUrls(omitPassword(user));
+    await createAuthSession(req, res, user);
     void recordSuccessfulLogin(req, user);
     return res.json({
-      token: signToken(user),
       user: safeUser,
+      session: true,
     });
   } catch (err) {
     console.error('webauthn loginVerify error:', err);

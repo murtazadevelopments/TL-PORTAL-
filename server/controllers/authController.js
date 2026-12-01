@@ -1,6 +1,5 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const { attachReadableUrls } = require('../utils/storageUrls');
 const { saveUserFile } = require('../services/localStorage');
@@ -78,19 +77,12 @@ const LAST_JOB_STATUSES = new Set([
   'other',
 ]);
 
-function signToken(user) {
-  return jwt.sign(
-    {
-      id: user.id,
-      employee_id: user.employee_id,
-      username: user.username,
-      email: user.email,
-      role: user.role,
-    },
-    process.env.JWT_SECRET,
-    { expiresIn: '7d' }
-  );
-}
+const {
+  createAuthSession,
+  revokeSession,
+  revokeAllUserSessions,
+  clearSessionCookie,
+} = require('../utils/authSessions');
 
 function omitPassword(row) {
   if (!row) return null;
@@ -494,17 +486,37 @@ async function login(req, res) {
 
     const safeUser = await attachReadableUrls(omitPassword(user));
 
+    await createAuthSession(req, res, user);
+
     // Best-effort login log + email — never block the response
     void recordSuccessfulLogin(req, user);
 
+    // Token lives in httpOnly cookie — not returned in JSON body.
     return res.json({
-      token: signToken(user),
       user: safeUser,
+      session: true,
     });
   } catch (err) {
     console.error('login error:', err);
     return res.status(500).json({ message: 'Server error during login.' });
   }
+}
+
+/**
+ * POST /api/auth/logout — revoke current session + clear cookie.
+ */
+async function logout(req, res) {
+  try {
+    if (req.sessionId) {
+      await revokeSession(req.sessionId);
+    } else if (req.user?.id) {
+      await revokeAllUserSessions(req.user.id);
+    }
+  } catch (err) {
+    console.warn('logout revoke failed:', err.message || err);
+  }
+  clearSessionCookie(res);
+  return res.json({ message: 'Signed out.' });
 }
 
 function recoveryEmail(body) {
@@ -533,7 +545,7 @@ async function findRecoveryUsers(email, username, cnic) {
   const { rows } = await pool.query(
     `
       SELECT id, name, username, email, is_active, blocked_at, role,
-             status, resigned_at, terminated_at, blocked_reason, cnic_number
+             status, resigned_at, terminated_at, blocked_reason
       FROM users
       WHERE (${parts.join(' OR ')})
         AND ${cnicSql}
@@ -681,6 +693,13 @@ async function resetPassword(req, res) {
       throw e;
     }
 
+    try {
+      await revokeAllUserSessions(row.user_id);
+    } catch (revErr) {
+      console.warn('resetPassword session revoke failed:', revErr.message || revErr);
+    }
+    clearSessionCookie(res);
+
     return res.json({ message: 'Password updated. You can sign in with your new password.' });
   } catch (err) {
     console.error('resetPassword error:', err);
@@ -727,7 +746,17 @@ async function changePassword(req, res) {
     ]);
     invalidateRequestUser(user.id);
 
-    return res.json({ message: 'Password changed successfully.' });
+    try {
+      await revokeAllUserSessions(user.id);
+    } catch (revErr) {
+      console.warn('changePassword session revoke failed:', revErr.message || revErr);
+    }
+    clearSessionCookie(res);
+
+    return res.json({
+      message: 'Password changed successfully. Please sign in again.',
+      reauth: true,
+    });
   } catch (err) {
     console.error('changePassword error:', err);
     return res.status(500).json({ message: 'Server error changing password.' });
@@ -737,6 +766,7 @@ async function changePassword(req, res) {
 module.exports = {
   signup,
   login,
+  logout,
   forgotUsername,
   forgotPassword,
   resetPassword,

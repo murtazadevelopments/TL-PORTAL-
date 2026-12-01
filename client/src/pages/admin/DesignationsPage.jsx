@@ -5,6 +5,8 @@ import { useAuthUser } from '../../context/AuthUserContext';
 import { canAccessAdmin, hasPermission } from '../../utils/permissions';
 import { useFlashSuccess } from '../../utils/successPopup';
 import './AdminDashboard.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 export default function DesignationsPage() {
   const navigate = useNavigate();
@@ -59,7 +61,7 @@ export default function DesignationsPage() {
         setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
       } catch {
         if (!active) return;
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
       } finally {
         if (active) setChecking(false);

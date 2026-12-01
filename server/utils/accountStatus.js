@@ -56,48 +56,10 @@ function invalidateAccountStatus(userId) {
 }
 
 async function ensureBlockedColumn() {
-  if (blockedColumnReady) return;
-  if (ensurePromise) return ensurePromise;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
 
-  ensurePromise = (async () => {
-    await pool.query(`
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMPTZ;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_reason TEXT;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS last_day_in_office DATE;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS resigned_at TIMESTAMPTZ;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS terminated_at TIMESTAMPTZ;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS exit_remarks TEXT;
-    `);
-
-    const { rows } = await pool.query(
-      `
-        SELECT 1
-        FROM pg_constraint
-        WHERE conname = 'users_status_check'
-          AND conrelid = 'public.users'::regclass
-        LIMIT 1
-      `
-    );
-    if (!rows.length) {
-      try {
-        await pool.query(`
-          ALTER TABLE users
-            ADD CONSTRAINT users_status_check
-            CHECK (LOWER(TRIM(COALESCE(status::text, ''))) IN ('active', 'inactive', 'pending', 'resigned', 'terminated', ''))
-        `);
-      } catch (err) {
-        if (err.code !== '42710') throw err;
-      }
-    }
-    blockedColumnReady = true;
-  })();
-
-  try {
-    await ensurePromise;
-  } catch (err) {
-    ensurePromise = null;
-    throw err;
-  }
 }
 
 function denialForAccount(row) {

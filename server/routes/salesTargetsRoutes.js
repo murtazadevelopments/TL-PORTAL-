@@ -3,6 +3,10 @@ const authMiddleware = require('../middleware/authMiddleware');
 const { requireCeoExclusive } = require('../middleware/permissions');
 const { requireSalesPin } = require('../middleware/salesPin');
 const {
+  pinOtpRequestLimiter,
+  pinOtpVerifyLimiter,
+} = require('../middleware/authRateLimit');
+const {
   listSalesTargets,
   listSalesProgress,
   setSalesPin,
@@ -26,9 +30,9 @@ router.get('/me/days', getMyDailyTargets);
 // Sales Targets board is CEO-only (managers inherit every other CEO capability).
 router.use(requireCeoExclusive('Sales targets are available to the CEO only.'));
 
-router.post('/pin', setSalesPin);
-router.post('/pin/otp', requestSalesPinOtp);
-router.post('/pin/otp/verify', verifySalesPinOtp);
+router.post('/pin', pinOtpVerifyLimiter, setSalesPin);
+router.post('/pin/otp', pinOtpRequestLimiter, requestSalesPinOtp);
+router.post('/pin/otp/verify', pinOtpVerifyLimiter, verifySalesPinOtp);
 router.get('/', requireSalesPin(), listSalesTargets);
 router.get('/agents/:userId/days', requireSalesPin(), getAgentDailyTargets);
 router.put('/agents/:userId/days', requireSalesPin(), upsertAgentDailyTargets);

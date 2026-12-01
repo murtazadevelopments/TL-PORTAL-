@@ -6,79 +6,17 @@ let ensured = false;
 let ensurePromise = null;
 
 async function runEnsurePayrollTables() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS staff_salary_advances (
-      id            BIGSERIAL PRIMARY KEY,
-      user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      amount        NUMERIC(12,2) NOT NULL,
-      paid_on       DATE NOT NULL,
-      month_key     TEXT NOT NULL,
-      created_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE INDEX IF NOT EXISTS staff_salary_advances_user_month_idx
-      ON staff_salary_advances (user_id, month_key);
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
 
-    CREATE TABLE IF NOT EXISTS staff_loans (
-      id              BIGSERIAL PRIMARY KEY,
-      user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      amount          NUMERIC(12,2) NOT NULL,
-      installments    INTEGER NOT NULL,
-      monthly_amount  NUMERIC(12,2) NOT NULL,
-      start_month     TEXT NOT NULL,
-      created_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE INDEX IF NOT EXISTS staff_loans_user_idx
-      ON staff_loans (user_id, start_month);
-
-    CREATE TABLE IF NOT EXISTS staff_loan_installments (
-      id          BIGSERIAL PRIMARY KEY,
-      loan_id     BIGINT NOT NULL REFERENCES staff_loans(id) ON DELETE CASCADE,
-      user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      month_key   TEXT NOT NULL,
-      amount      NUMERIC(12,2) NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS staff_loan_installments_user_month_idx
-      ON staff_loan_installments (user_id, month_key);
-    CREATE INDEX IF NOT EXISTS staff_loan_installments_loan_idx
-      ON staff_loan_installments (loan_id);
-
-    ALTER TABLE staff_salary_advances
-      ADD COLUMN IF NOT EXISTS remarks TEXT;
-    ALTER TABLE staff_loans
-      ADD COLUMN IF NOT EXISTS remarks TEXT;
-    ALTER TABLE staff_loans
-      ADD COLUMN IF NOT EXISTS loaned_on DATE;
-    UPDATE staff_loans
-    SET loaned_on = to_date(start_month || '-01', 'YYYY-MM-DD')
-    WHERE loaned_on IS NULL AND start_month ~ '^[0-9]{4}-[0-9]{2}$';
-
-    CREATE TABLE IF NOT EXISTS staff_salary_payments (
-      id          BIGSERIAL PRIMARY KEY,
-      user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      month_key   TEXT NOT NULL,
-      paid_on     DATE NOT NULL,
-      paid_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      UNIQUE (user_id, month_key)
-    );
-    CREATE INDEX IF NOT EXISTS staff_salary_payments_month_idx
-      ON staff_salary_payments (month_key, user_id);
-  `);
-  ensured = true;
 }
 
 async function ensurePayrollTables() {
-  if (ensured) return;
-  if (!ensurePromise) {
-    ensurePromise = runEnsurePayrollTables().catch((err) => {
-      ensurePromise = null;
-      throw err;
-    });
-  }
-  await ensurePromise;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 function money(value) {

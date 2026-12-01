@@ -5,6 +5,8 @@ import { useAuthUser } from '../../context/AuthUserContext';
 import '../admin/AdminDashboard.css';
 import './SalesTargetsDashboard.css';
 import { ProgressRing, formatAmount, formatPeriod, statusLabel, daysInPeriod, dailyTargetAmount } from './salesUi';
+import { clearSignedIn } from '../../utils/session';
+
 
 export default function SalesAgentDashboard() {
   const navigate = useNavigate();
@@ -43,7 +45,7 @@ export default function SalesAgentDashboard() {
       } catch (err) {
         if (!active) return;
         if (err.response?.status === 401) {
-          localStorage.removeItem('token');
+          clearSignedIn();
           navigate('/', { replace: true });
           return;
         }

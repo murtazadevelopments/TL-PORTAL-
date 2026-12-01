@@ -1,24 +1,27 @@
-const jwt = require('jsonwebtoken');
 const { rejectIfAccountDisabled } = require('../utils/accountStatus');
+const {
+  attachVerifiedSession,
+  clearSessionCookie,
+} = require('../utils/authSessions');
 
 /**
- * Protects routes by verifying Authorization: Bearer <token>.
- * Re-checks live account status so deactivate/block takes effect immediately.
- * Attaches decoded payload to req.user → { id, email, role }.
+ * Protects routes via httpOnly session cookie (JWT + auth_sessions row).
+ * Legacy Authorization Bearer still accepted briefly so in-flight clients fail cleanly.
+ * Attaches decoded payload to req.user → { id, email, role, jti, … }.
  */
 async function authMiddleware(req, res, next) {
-  const authHeader = req.headers.authorization;
-
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ message: 'Access denied. No token provided.' });
-  }
-
-  const token = authHeader.slice(7);
-
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
+    await attachVerifiedSession(req, { allowBearer: true, allowQueryToken: false });
   } catch (err) {
-    return res.status(401).json({ message: 'Invalid or expired token.' });
+    if (err.status === 401) {
+      clearSessionCookie(res);
+      return res.status(401).json({
+        message: err.message || 'Invalid or expired token.',
+        code: err.code || 'UNAUTHORIZED',
+      });
+    }
+    console.error('authMiddleware verify:', err);
+    return res.status(500).json({ message: 'Server error verifying session.' });
   }
 
   try {

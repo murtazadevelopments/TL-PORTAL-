@@ -88,6 +88,12 @@ const PERMISSIONS_CATALOG = [
       'Download employee records as Excel or PDF for an assigned branch, team, or all employees. Does not include documents. CEO always has this; other admins only if assigned.',
   },
   {
+    key: 'payroll:banking',
+    label: 'View banking details (payroll)',
+    description:
+      'Reveal full bank account number, IBAN, and account title for employees. Directory lists only show masked values. Every access is audit-logged. Assign only to payroll/accountant roles.',
+  },
+  {
     key: 'attendance:export',
     label: 'Export attendance records',
     description:

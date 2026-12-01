@@ -87,19 +87,17 @@ export function startPwaUpdateWatcher() {
   startAutoCacheClear();
   if (!('serviceWorker' in navigator)) return;
 
-  let refreshing = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (refreshing) return;
-    refreshing = true;
-    window.location.reload();
-  });
-
+  // Prompt-mode updates: reload only after the user accepts via PwaUpdateBanner
+  // (which calls skipWaiting). Still poll for updates on launch and focus.
   navigator.serviceWorker.ready
     .then((reg) => {
-      reg.update().catch(() => {});
-      setInterval(() => {
-        reg.update().catch(() => {});
-      }, 60 * 1000);
+      const check = () => reg.update().catch(() => {});
+      check();
+      setInterval(check, 60 * 1000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') check();
+      });
+      window.addEventListener('focus', check);
     })
     .catch(() => {});
 

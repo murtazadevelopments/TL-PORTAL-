@@ -29,7 +29,8 @@ export default defineConfig({
         open: false,
       }),
     VitePWA({
-      registerType: 'autoUpdate',
+      // Prompt mode: UI banner asks to Refresh; then skipWaiting + claim.
+      registerType: 'prompt',
       // Inline into index.html so CDN cannot serve a stale registerSW.js
       injectRegister: 'inline',
       // New filename each SW_BUILD_ID bypasses Hostinger CDN cache of old workers
@@ -49,7 +50,8 @@ export default defineConfig({
       workbox: {
         // Prefix all Workbox cache names (forces drop of old cached 404s)
         cacheId: `tl-portal-${SW_BUILD_ID}`,
-        skipWaiting: true,
+        // Activated after the in-app "Refresh" prompt calls skipWaiting
+        skipWaiting: false,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         // Web Push handlers (mobile installed PWA)

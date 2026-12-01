@@ -2,10 +2,10 @@ const EMPLOYEE_PORTAL_FIELDS = [
   { key: 'reference_person_name', label: 'Reference person' },
   { key: 'emergency_contact_name', label: 'Emergency contact name' },
   { key: 'emergency_contact_number', label: 'Emergency contact number' },
-  { key: 'bank_name', label: 'Bank name' },
-  { key: 'account_title', label: 'Account title' },
-  { key: 'iban', label: 'IBAN' },
-  { key: 'account_number', label: 'Account number' },
+  { key: 'bank_name', presenceKey: 'bank_name_on_file', label: 'Bank name' },
+  { key: 'account_title', presenceKey: 'account_title_on_file', label: 'Account title' },
+  { key: 'iban', presenceKey: 'iban_on_file', label: 'IBAN' },
+  { key: 'account_number', presenceKey: 'account_number_on_file', label: 'Account number' },
   { key: 'profile_picture_url', presenceKey: 'profile_picture_on_file', label: 'Profile photo', document: true },
   { key: 'cnic_front_url', presenceKey: 'cnic_front_on_file', label: 'CNIC front', document: true },
   { key: 'cnic_back_url', presenceKey: 'cnic_back_on_file', label: 'CNIC back', document: true },
@@ -184,24 +184,10 @@ function isPhotoAlertPending(row) {
 let profileAlertColumnsReady = false;
 
 async function ensureProfileAlertColumns() {
-  if (profileAlertColumnsReady) return;
-  const pool = require('../config/db');
-  await pool.query(`
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_alert_at TIMESTAMPTZ;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_alert_fields TEXT;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_alert_sent_at TIMESTAMPTZ;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_alert_sent_at TIMESTAMPTZ;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_alert_seen_count INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_alert_count INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_alert_locked_at TIMESTAMPTZ;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_alert_count INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_incomplete_locked_at TIMESTAMPTZ;
-    UPDATE users
-    SET profile_alert_sent_at = profile_alert_at
-    WHERE profile_alert_sent_at IS NULL
-      AND profile_alert_at IS NOT NULL;
-  `);
-  profileAlertColumnsReady = true;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 function profileAlertCount(row) {

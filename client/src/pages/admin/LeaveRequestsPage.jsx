@@ -6,6 +6,8 @@ import { canAccessAdmin, canReviewLeaveRequests } from '../../utils/permissions'
 import { withAuthDocumentUrl } from '../../utils/documentUrls';
 import { useFlashSuccess } from '../../utils/successPopup';
 import './AdminDashboard.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 function statusLabel(status) {
   const s = String(status || '').toLowerCase();
@@ -67,7 +69,7 @@ export default function LeaveRequestsPage() {
         }
       } catch {
         if (!active) return;
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
         return;
       } finally {

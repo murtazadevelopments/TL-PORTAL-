@@ -7,6 +7,8 @@ import { canAccessAdmin, hasPermission, isCeoOrManager } from '../../utils/permi
 import { matchesTeamFilter } from '../../utils/teamNames';
 import { useFlashSuccess } from '../../utils/successPopup';
 import './AdminDashboard.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 function fullName(row) {
   return row?.name || '—';
@@ -72,7 +74,7 @@ export default function DeactivatedEmployeesPage() {
         setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
       } catch {
         if (!active) return;
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
       } finally {
         if (active) setChecking(false);

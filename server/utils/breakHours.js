@@ -5,54 +5,17 @@ let ensured = false;
 let ensurePromise = null;
 
 async function ensureBreaksSupport() {
-  if (ensured) return;
-  if (!ensurePromise) {
-    ensurePromise = runEnsureBreaksSupport()
-      .then(() => {
-        ensured = true;
-      })
-      .catch((err) => {
-        ensurePromise = null;
-        throw err;
-      });
-  }
-  await ensurePromise;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 async function runEnsureBreaksSupport() {
-  await pool.query(`
-    ALTER TABLE users
-      ADD COLUMN IF NOT EXISTS breaks_enabled BOOLEAN NOT NULL DEFAULT false
-  `);
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS attendance_breaks (
-      id            BIGSERIAL PRIMARY KEY,
-      user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      shift_date    TEXT NOT NULL,
-      started_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      ended_at      TIMESTAMPTZ,
-      match_score   DOUBLE PRECISION,
-      status        TEXT NOT NULL DEFAULT 'open',
-      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  await pool.query(`
-    CREATE INDEX IF NOT EXISTS attendance_breaks_user_date_idx
-      ON attendance_breaks (user_id, shift_date, started_at)
-  `);
-  await pool.query(`
-    CREATE UNIQUE INDEX IF NOT EXISTS attendance_breaks_one_open
-      ON attendance_breaks (user_id)
-      WHERE ended_at IS NULL
-  `);
-  await pool.query(`
-    ALTER TABLE attendance_days
-      ADD COLUMN IF NOT EXISTS work_minutes INTEGER
-  `);
-  await pool.query(`
-    ALTER TABLE attendance_days
-      ADD COLUMN IF NOT EXISTS break_minutes INTEGER
-  `);
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 function userBreaksEnabled(user) {

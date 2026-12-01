@@ -15,28 +15,26 @@ const ITEM_TYPES = new Set(['link', 'text', 'bank']);
 
 let tPinOtpColumnsReady = false;
 async function ensureTPinOtpSchema() {
-  if (tPinOtpColumnsReady) return;
-  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS t_pin_otp_hash TEXT`);
-  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS t_pin_otp_expires_at TIMESTAMPTZ`);
-  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS t_pin_change_until TIMESTAMPTZ`);
-  tPinOtpColumnsReady = true;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 let viewPinColumnsReady = false;
 async function ensureTlViewPinSchema() {
-  if (viewPinColumnsReady) return;
-  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS tl_view_pin_hash TEXT`);
-  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS tl_view_pin_otp_hash TEXT`);
-  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS tl_view_pin_otp_expires_at TIMESTAMPTZ`);
-  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS tl_view_pin_change_until TIMESTAMPTZ`);
-  viewPinColumnsReady = true;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 let itemUsernameReady = false;
 async function ensureTlItemUsernameSchema() {
-  if (itemUsernameReady) return;
-  await pool.query(`ALTER TABLE tl_category_items ADD COLUMN IF NOT EXISTS username TEXT`);
-  itemUsernameReady = true;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 function maskEmail(email) {

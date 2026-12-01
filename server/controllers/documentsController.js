@@ -1,6 +1,5 @@
 const path = require('path');
 const fs = require('fs');
-const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const {
   DOC_TYPES,
@@ -72,37 +71,50 @@ async function hydrateMissingFile({ storedPath, docType, userId, user }) {
 }
 
 /**
- * Auth for document streaming: Bearer header OR ?token= query (for <img>/<a>).
+ * Auth for document streaming: httpOnly session cookie (preferred for <img>/<a>),
+ * or short-lived signed query (?sig=&exp=), or legacy Bearer.
+ * Master JWT in ?token= is no longer accepted.
  */
-function documentAuth(req, res, next) {
-  const header = req.headers.authorization;
-  let token = null;
-  if (header && header.startsWith('Bearer ')) {
-    token = header.slice(7);
-    req.documentAuthVia = 'header';
-  } else if (req.query?.token) {
-    token = String(req.query.token);
-    req.documentAuthVia = 'query';
-  }
-
-  if (!token) {
-    return res.status(401).json({ message: 'Access denied. No token provided.' });
-  }
-
+async function documentAuth(req, res, next) {
   try {
-    req.user = jwt.verify(token, process.env.JWT_SECRET);
-  } catch {
-    return res.status(401).json({ message: 'Invalid or expired token.' });
-  }
+    const { attachVerifiedSession } = require('../utils/authSessions');
+    const { verifyFileAccess } = require('../utils/signedFileUrls');
 
-  rejectIfAccountDisabled(req.user.id, res)
-    .then((denied) => {
-      if (!denied) next();
-    })
-    .catch((err) => {
-      console.error('documentAuth account gate:', err);
-      return res.status(500).json({ message: 'Server error verifying account.' });
-    });
+    // Signed URL grant (optional; cookie is preferred for same-origin media)
+    if (req.query?.sig && req.query?.exp && req.query?.uid) {
+      const fileKey = `${req.params.userId || ''}:${req.params.docType || req.params.captureId || ''}`;
+      const ok = verifyFileAccess({
+        fileKey,
+        userId: req.query.uid,
+        exp: req.query.exp,
+        sig: req.query.sig,
+      });
+      if (!ok) {
+        return res.status(401).json({ message: 'Invalid or expired file link.' });
+      }
+      req.user = { id: Number(req.query.uid) };
+      req.documentAuthVia = 'signed';
+    } else {
+      await attachVerifiedSession(req, {
+        allowBearer: true,
+        allowQueryToken: false,
+      });
+      req.documentAuthVia = req.authVia === 'cookie' ? 'cookie' : 'header';
+    }
+
+    const denied = await rejectIfAccountDisabled(req.user.id, res);
+    if (denied) return;
+    return next();
+  } catch (err) {
+    if (err.status === 401) {
+      return res.status(401).json({
+        message: err.message || 'Access denied. No token provided.',
+        code: err.code || 'UNAUTHORIZED',
+      });
+    }
+    console.error('documentAuth:', err);
+    return res.status(500).json({ message: 'Server error verifying account.' });
+  }
 }
 
 /**
@@ -150,7 +162,8 @@ async function streamDocument(req, res) {
       });
     }
 
-    if (isCnicDocType(docType) && req.documentAuthVia !== 'header') {
+    // Block signed/query leaks of CNIC; cookie + in-app Bearer fetch only.
+    if (isCnicDocType(docType) && req.documentAuthVia !== 'cookie' && req.documentAuthVia !== 'header') {
       return res.status(403).json({
         message: 'CNIC can only be viewed inside the portal.',
       });

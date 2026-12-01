@@ -14,7 +14,10 @@ async function loadRemote(userId) {
       SELECT id, name, username, email, employment_type, work_start_hour, work_end_hour, is_active, status,
              remote_check_count, flexible_hours, auto_reminder, six_day_week, work_days, employee_id, department, designation, branch, shift,
              staff_kind, reference_person, emergency_contact_name, emergency_contact_number,
-             bank_name, account_title, iban, account_number,
+             (NULLIF(TRIM(bank_name), '') IS NOT NULL) AS bank_name_on_file,
+             (NULLIF(TRIM(account_title), '') IS NOT NULL) AS account_title_on_file,
+             (NULLIF(TRIM(iban), '') IS NOT NULL) AS iban_on_file,
+             (NULLIF(TRIM(account_number), '') IS NOT NULL) AS account_number_on_file,
              profile_picture_url, cnic_front_url, cnic_back_url, cv_url
       FROM users
       WHERE id = $1
@@ -31,7 +34,10 @@ async function ensureActiveShiftChallenges(now = new Date()) {
       SELECT id, name, username, email, employee_id, employment_type, work_start_hour, work_end_hour,
              remote_check_count, flexible_hours, auto_reminder, six_day_week, work_days, department, designation, branch, shift, staff_kind,
              status, reference_person, emergency_contact_name, emergency_contact_number,
-             bank_name, account_title, iban, account_number,
+             (NULLIF(TRIM(bank_name), '') IS NOT NULL) AS bank_name_on_file,
+             (NULLIF(TRIM(account_title), '') IS NOT NULL) AS account_title_on_file,
+             (NULLIF(TRIM(iban), '') IS NOT NULL) AS iban_on_file,
+             (NULLIF(TRIM(account_number), '') IS NOT NULL) AS account_number_on_file,
              profile_picture_url, cnic_front_url, cnic_back_url, cv_url
       FROM users
       WHERE is_active = true
@@ -153,7 +159,10 @@ async function loadRemotesByIds(ids) {
       SELECT id, name, username, email, employment_type, work_start_hour, work_end_hour, is_active, status,
              remote_check_count, flexible_hours, auto_reminder, six_day_week, work_days, employee_id, department, designation, branch, shift,
              staff_kind, reference_person, emergency_contact_name, emergency_contact_number,
-             bank_name, account_title, iban, account_number,
+             (NULLIF(TRIM(bank_name), '') IS NOT NULL) AS bank_name_on_file,
+             (NULLIF(TRIM(account_title), '') IS NOT NULL) AS account_title_on_file,
+             (NULLIF(TRIM(iban), '') IS NOT NULL) AS iban_on_file,
+             (NULLIF(TRIM(account_number), '') IS NOT NULL) AS account_number_on_file,
              profile_picture_url, cnic_front_url, cnic_back_url, cv_url
       FROM users
       WHERE id = ANY($1::int[])

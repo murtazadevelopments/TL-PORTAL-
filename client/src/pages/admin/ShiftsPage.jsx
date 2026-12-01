@@ -7,6 +7,8 @@ import { useFlashSuccess } from '../../utils/successPopup';
 import TimeAmPmInput from '../../components/TimeAmPmInput';
 import { formatTimeAmPm } from '../../utils/timeAmPm';
 import './AdminDashboard.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 const EMPTY_FORM = {
   name: '',
@@ -65,7 +67,7 @@ export default function ShiftsPage() {
         setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
       } catch {
         if (!active) return;
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
       } finally {
         if (active) setChecking(false);

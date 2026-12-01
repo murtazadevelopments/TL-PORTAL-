@@ -4,6 +4,8 @@ import { startRegistration } from '@simplewebauthn/browser';
 import api from '../../api/client';
 import { useAuthUser } from '../../context/AuthUserContext';
 import PasswordInput from '../../components/PasswordInput';
+import { clearSignedIn } from '../../utils/session';
+
 
 export default function AccountSecurity() {
   const navigate = useNavigate();
@@ -56,7 +58,7 @@ export default function AccountSecurity() {
       } catch (err) {
         if (!active) return;
         if (err.response?.status === 401) {
-          localStorage.removeItem('token');
+          clearSignedIn();
           navigate('/');
           return;
         }

@@ -16,16 +16,20 @@ require('./config/vapid');
 const express = require('express');
 const cors = require('cors');
 const compression = require('compression');
+const cookieParser = require('cookie-parser');
 const fs = require('fs');
 const { sanitizePublicJson } = require('./utils/sanitizePublicJson');
 
 const { requestTiming } = require('./middleware/requestTiming');
+const { csrfHeader } = require('./middleware/csrfHeader');
 
 const app = express();
 // Hostinger sits in front of Node — first hop only, for req.ip and HTTPS.
 app.set('trust proxy', 1);
 app.use(compression());
 app.use(requestTiming);
+app.use(cookieParser());
+app.use(csrfHeader);
 
 // JWT is Authorization: Bearer (not cookies). CORS for local Vite and the public site.
 const defaultOrigins = [
@@ -60,7 +64,13 @@ app.use(
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Sales-Pin', 'X-Tl-View-Pin'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-Requested-With',
+      'X-Sales-Pin',
+      'X-Tl-View-Pin',
+    ],
     exposedHeaders: ['Content-Disposition', 'X-Export-Filename'],
   })
 );
@@ -245,6 +255,8 @@ try {
   app.use('/api/auth', require('./routes/authRoutes'));
   app.use('/api/users', require('./routes/userRoutes'));
   app.use('/api/admin', require('./routes/adminRoutes'));
+  app.use('/api/payroll', require('./routes/payrollRoutes'));
+  app.use('/api/files', require('./routes/filesRoutes'));
   app.use('/api/attendance', require('./routes/attendanceRoutes'));
   app.use('/api/roles', require('./routes/rolesRoutes'));
   app.use('/api/documents', require('./routes/documentsRoutes'));
@@ -398,16 +410,6 @@ function startHttpServer() {
     }
 
     try {
-      require('./utils/accountStatus')
-        .ensureBlockedColumn()
-        .catch((err) => {
-          console.error('[account-status] schema ensure failed:', err.message || err);
-        });
-    } catch (err) {
-      console.error('[account-status] schema ensure failed:', err.message || err);
-    }
-
-    try {
       const { startScheduledJobsIfLeader } = require('./jobs');
       startScheduledJobsIfLeader();
     } catch (err) {
@@ -423,5 +425,24 @@ function startHttpServer() {
   });
 }
 
-startHttpServer();
+async function boot() {
+  // Migrations once before listen — never from request handlers (ACCESS EXCLUSIVE locks).
+  if (process.env.SKIP_DB_MIGRATE !== '1' && process.env.DATABASE_URL) {
+    try {
+      const { runMigrations } = require('./scripts/migrate');
+      await runMigrations();
+    } catch (err) {
+      console.error('[boot] migrate failed:', err.message || err);
+      if (process.env.MIGRATE_REQUIRED === '1') {
+        process.exit(1);
+      }
+    }
+  }
+  startHttpServer();
+}
+
+boot().catch((err) => {
+  console.error('[boot] fatal:', err.message || err);
+  process.exit(1);
+});
 module.exports = { app, startHttpServer };

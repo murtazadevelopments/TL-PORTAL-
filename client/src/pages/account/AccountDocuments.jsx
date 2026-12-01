@@ -7,6 +7,8 @@ import { useInactivityGuard } from '../../components/InactivityGuard';
 import { useAuthUser } from '../../context/AuthUserContext';
 import { missingEmployeePortalFields, isProfileIncompleteLocked } from '../../utils/profileCompleteness';
 import '../../components/ProfileIncompleteLock.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 function hasDoc(profile, urlKey, onFileKey) {
   if (!profile) return false;
@@ -44,7 +46,7 @@ export default function AccountDocuments() {
       } catch (err) {
         if (!active) return;
         if (err.response?.status === 401) {
-          localStorage.removeItem('token');
+          clearSignedIn();
           navigate('/');
           return;
         }

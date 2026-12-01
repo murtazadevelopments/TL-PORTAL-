@@ -69,6 +69,10 @@ const {
   normalizeCnicForStorage,
 } = require('../utils/cnicFormat');
 const {
+  toEmployeeListDto,
+  toEmployeeDetailDto,
+} = require('../utils/sensitiveFields');
+const {
   CONTACT_INVALID_MESSAGE,
   ensureContactFormatted,
   formatContactDisplay,
@@ -86,6 +90,7 @@ const LAST_JOB_STATUSES = new Set([
   'other',
 ]);
 
+/** List payload — no transfer history, no document bytes/URLs, no alert timestamps (lazy on detail). */
 const LIST_COLUMNS = `
   id, employee_id, username, name, email, contact_number, cnic_number,
   department, designation, status, branch, shift, salary, date_of_joining,
@@ -95,11 +100,13 @@ const LIST_COLUMNS = `
   bank_name, account_title, iban, account_number,
   emergency_contact_name, emergency_contact_number,
   reference_person AS reference_person_name,
-  profile_alert_at, profile_alert_sent_at, photo_alert_sent_at, photo_alert_count, photo_alert_locked_at,
-  profile_alert_count, profile_incomplete_locked_at,
-  staff_extra_1_kind, staff_extra_1_label, staff_extra_1_text, staff_extra_1_url,
-  staff_extra_2_kind, staff_extra_2_label, staff_extra_2_text, staff_extra_2_url,
-  cnic_front_url, cnic_back_url, cv_url
+  profile_alert_count, photo_alert_count,
+  staff_extra_1_kind, staff_extra_1_label, staff_extra_1_text,
+  staff_extra_2_kind, staff_extra_2_label, staff_extra_2_text,
+  (NULLIF(TRIM(COALESCE(profile_picture_url, '')), '') IS NOT NULL) AS profile_picture_on_file,
+  (NULLIF(TRIM(COALESCE(cnic_front_url, '')), '') IS NOT NULL) AS cnic_front_on_file,
+  (NULLIF(TRIM(COALESCE(cnic_back_url, '')), '') IS NOT NULL) AS cnic_back_on_file,
+  (NULLIF(TRIM(COALESCE(cv_url, '')), '') IS NOT NULL) AS cv_on_file
 `;
 
 const DETAIL_COLUMNS = `
@@ -274,6 +281,90 @@ function scopeForPermission(scopes, key) {
   return normalizeScope(scopes?.[key]);
 }
 
+/**
+ * Directory search/filter clauses. CNIC is matched on full digits in SQL but
+ * responses still go through toEmployeeListDto (masked). Requires the same
+ * employees:view / remote / subordinate permission as the list itself.
+ */
+function appendDirectorySearchFilters(whereSql, baseParams, query) {
+  const params = [...baseParams];
+  let sql = whereSql;
+  let i = params.length + 1;
+
+  const qRaw = String(query.q || query.search || '').trim();
+  const q = qRaw.toLowerCase();
+  const qDigits = qRaw.replace(/\D/g, '');
+
+  const department = String(query.department || query.team || '').trim();
+  const branch = String(query.branch || '').trim();
+  const shift = String(query.shift || '').trim();
+
+  if (department && department.toLowerCase() !== 'all') {
+    sql += ` AND LOWER(COALESCE(TRIM(department), '')) = LOWER($${i})`;
+    params.push(department);
+    i += 1;
+  }
+  if (branch && branch.toLowerCase() !== 'all') {
+    sql += ` AND COALESCE(TRIM(branch), '') = $${i}`;
+    params.push(branch);
+    i += 1;
+  }
+  if (shift && shift.toLowerCase() !== 'all') {
+    sql += ` AND COALESCE(TRIM(shift), '') = $${i}`;
+    params.push(shift);
+    i += 1;
+  }
+
+  const status = String(query.status || '').trim().toLowerCase();
+  if (status && status !== 'all') {
+    if (status === 'locked') {
+      sql += ` AND locked_at IS NOT NULL AND blocked_at IS NULL`;
+    } else if (status === 'resigned') {
+      sql += ` AND (LOWER(COALESCE(TRIM(status), '')) = 'resigned' OR resigned_at IS NOT NULL)`;
+    } else if (status === 'terminated') {
+      sql += ` AND (LOWER(COALESCE(TRIM(status), '')) = 'terminated' OR terminated_at IS NOT NULL)`;
+    } else if (status === 'pending') {
+      sql += ` AND LOWER(COALESCE(TRIM(status), '')) NOT IN ('active', 'resigned', 'terminated')
+               AND blocked_at IS NULL AND resigned_at IS NULL AND terminated_at IS NULL`;
+    } else {
+      sql += ` AND LOWER(COALESCE(TRIM(status), '')) = $${i}`;
+      params.push(status);
+      i += 1;
+    }
+  }
+
+  if (q) {
+    const like = `%${q}%`;
+    params.push(like);
+    const likeIdx = i;
+    i += 1;
+    let digitClause = 'FALSE';
+    if (qDigits.length >= 3) {
+      params.push(`%${qDigits}%`);
+      digitClause = `
+        regexp_replace(COALESCE(cnic_number, ''), '[^0-9]', '', 'g') LIKE $${i}
+        OR regexp_replace(COALESCE(contact_number, ''), '[^0-9]', '', 'g') LIKE $${i}
+      `;
+      i += 1;
+    }
+    sql += `
+      AND (
+        LOWER(COALESCE(name, '')) LIKE $${likeIdx}
+        OR LOWER(COALESCE(username, '')) LIKE $${likeIdx}
+        OR LOWER(COALESCE(employee_id, '')) LIKE $${likeIdx}
+        OR LOWER(COALESCE(email, '')) LIKE $${likeIdx}
+        OR LOWER(COALESCE(department, '')) LIKE $${likeIdx}
+        OR LOWER(COALESCE(designation, '')) LIKE $${likeIdx}
+        OR LOWER(COALESCE(branch, '')) LIKE $${likeIdx}
+        OR LOWER(COALESCE(contact_number, '')) LIKE $${likeIdx}
+        OR (${digitClause})
+      )
+    `;
+  }
+
+  return { whereSql: sql, baseParams: params };
+}
+
 async function listEmployees(req, res) {
   try {
     await ensureBlockedColumn();
@@ -296,14 +387,22 @@ async function listEmployees(req, res) {
       });
     }
 
-    // Optional pagination: ?page=&limit= (default limit 50 when page/limit present).
-    // Omitting both keeps the legacy full-array response for EmployeesPage tab counts.
+    // Pagination: ?page=&limit= (default 25, max 100). ?legacy=1 returns a full array.
+    // Search/filters: ?q=&department=&branch=&shift=&status=&sort=
+    const legacy = String(req.query.legacy || '') === '1';
     const pageRaw = req.query.page;
     const limitRaw = req.query.limit;
-    const paged = pageRaw != null || limitRaw != null;
+    const paged = !legacy;
     const page = Math.max(1, Number(pageRaw) || 1);
-    const limit = Math.min(200, Math.max(1, Number(limitRaw) || 50));
+    const limit = Math.min(100, Math.max(1, Number(limitRaw) || 25));
     const offset = (page - 1) * limit;
+    const sort = String(req.query.sort || 'created_at').trim().toLowerCase();
+    const orderSql =
+      sort === 'name'
+        ? `ORDER BY LOWER(COALESCE(name, '')) ASC NULLS LAST, id ASC`
+        : sort === 'employee_id'
+          ? `ORDER BY COALESCE(employee_id, '') ASC NULLS LAST, id ASC`
+          : `ORDER BY created_at DESC NULLS LAST, id DESC`;
 
     let whereSql;
     let baseParams;
@@ -331,6 +430,12 @@ async function listEmployees(req, res) {
       baseParams = [...filter.params, canSeeLower];
     }
 
+    ({ whereSql, baseParams } = appendDirectorySearchFilters(
+      whereSql,
+      baseParams,
+      req.query || {}
+    ));
+
     let total = null;
     if (paged) {
       const { rows: countRows } = await pool.query(
@@ -350,7 +455,7 @@ async function listEmployees(req, res) {
         SELECT ${LIST_COLUMNS}
         FROM users
         ${whereSql}
-        ORDER BY created_at DESC NULLS LAST, id DESC
+        ${orderSql}
         ${limitSql}
       `,
       listParams
@@ -363,17 +468,18 @@ async function listEmployees(req, res) {
             ? await attachReadableUrls(row)
             : await withListUrls(row);
         withUrls = withDocumentPresence(withUrls);
-        if (!isLowerStaff(row)) {
-          withUrls = {
-            ...withUrls,
-            cnic_front_url: null,
-            cnic_back_url: null,
-            cv_url: null,
-            staff_extra_1_url: null,
-            staff_extra_2_url: null,
-          };
-        }
-        return redactSalary(withUrls, isLowerStaff(row) && canSeeLower);
+        // List never exposes document download URLs (presence flags only).
+        withUrls = {
+          ...withUrls,
+          cnic_front_url: null,
+          cnic_back_url: null,
+          cv_url: null,
+          employment_form_url: null,
+          staff_extra_1_url: null,
+          staff_extra_2_url: null,
+        };
+        const redacted = redactSalary(withUrls, isLowerStaff(row) && canSeeLower);
+        return toEmployeeListDto(redacted);
       })
     );
 
@@ -382,11 +488,15 @@ async function listEmployees(req, res) {
     }
 
     return res.json({
-      employees,
+      items: employees,
+      employees, // backward-compatible alias
+      total: total || 0,
+      page,
+      limit,
       pagination: {
         page,
         limit,
-        total,
+        total: total || 0,
         totalPages: Math.max(1, Math.ceil((total || 0) / limit)),
       },
     });
@@ -446,7 +556,7 @@ async function getEmployeeById(req, res) {
     }
 
     const withDocs = withDocumentPresence(await attachReadableUrls(rows[0]));
-    const employee = redactSalary(withDocs, true);
+    let employee = redactSalary(withDocs, true);
     employee.profile_picture_on_file = Boolean(withDocs.profile_picture_on_file);
     employee.cnic_front_on_file = Boolean(withDocs.cnic_front_on_file);
     employee.cnic_back_on_file = Boolean(withDocs.cnic_back_on_file);
@@ -455,11 +565,11 @@ async function getEmployeeById(req, res) {
     // Redact CNIC/CV unless CEO or admin has documents:view
     const role = String(req.user?.role || '').toLowerCase();
     let canViewDocs = role === 'ceo' || role === 'manager';
+    let perms = Array.isArray(req.user.permissions) ? req.user.permissions : [];
     if (!canViewDocs && role === 'admin') {
-      const perms =
-        Array.isArray(req.user.permissions) && req.user.permissions.length
-          ? req.user.permissions
-          : await loadAdminPermissions(req.user.id);
+      if (!perms.length) {
+        perms = await loadAdminPermissions(req.user.id);
+      }
       canViewDocs = perms.includes('documents:view') || perms.includes('*');
     }
     if (!canViewDocs && !(isLowerStaff(rows[0]) && canManageLowerStaff(req))) {
@@ -472,6 +582,16 @@ async function getEmployeeById(req, res) {
       employee.cnic_front_url = null;
       employee.cnic_back_url = null;
     }
+
+    // Full CNIC/address only for HR editors; banking always masked (use /api/payroll/.../banking).
+    const canEditIdentity =
+      role === 'ceo' ||
+      role === 'manager' ||
+      perms.includes('employees:edit') ||
+      perms.includes('hr:add_employee') ||
+      perms.includes('*') ||
+      (isLowerStaff(rows[0]) && canManageLowerStaff(req));
+    employee = toEmployeeDetailDto(employee, { includeIdentity: canEditIdentity });
 
     return res.json(employee);
   } catch (err) {
@@ -972,7 +1092,9 @@ async function createEmployee(req, res) {
       console.warn('employee_created audit failed:', auditErr.message || auditErr);
     }
 
-    res.status(201).json(employee);
+    res.status(201).json(
+      toEmployeeDetailDto(employee, { includeIdentity: true })
+    );
     queueCeoBranchManagerNotice(req, {
       action: 'Created employee',
       targetName: employee.name || employee.username,
@@ -1235,7 +1357,9 @@ async function updateEmployee(req, res) {
       }
     }
 
-    res.json(redactSalary(employee, true));
+    res.json(
+      toEmployeeDetailDto(redactSalary(employee, true), { includeIdentity: true })
+    );
     invalidateAccountStatus(employee.id);
     if (changed.length) {
       await notifyAfterResponse('employee-admin-updated', employee.id, () =>
@@ -1340,6 +1464,12 @@ async function deactivateEmployee(req, res) {
     }
 
     invalidateAccountStatus(rows[0].id);
+    try {
+      const { revokeAllUserSessions } = require('../utils/authSessions');
+      await revokeAllUserSessions(rows[0].id);
+    } catch (revErr) {
+      console.warn('deactivate session revoke failed:', revErr.message || revErr);
+    }
     res.json({
       message: 'Employee deactivated.',
       user: rows[0],
@@ -1511,7 +1641,9 @@ async function listDeactivated(req, res) {
 
     const employees = await Promise.all(
       rows.map(async (row) =>
-        redactSalary(await withListUrls(row), isLowerStaff(row) && canManageLowerStaff(req))
+        toEmployeeListDto(
+          redactSalary(await withListUrls(row), isLowerStaff(row) && canManageLowerStaff(req))
+        )
       )
     );
     return res.json({
@@ -1687,6 +1819,12 @@ async function blockAccount(req, res) {
     }
 
     invalidateAccountStatus(rows[0].id);
+    try {
+      const { revokeAllUserSessions } = require('../utils/authSessions');
+      await revokeAllUserSessions(rows[0].id);
+    } catch (revErr) {
+      console.warn('block session revoke failed:', revErr.message || revErr);
+    }
     res.json({
       message: 'Account blocked. They are signed out and cannot sign in.',
       user: rows[0],

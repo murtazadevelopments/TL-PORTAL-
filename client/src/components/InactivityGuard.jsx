@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
+import api from '../api/client';
+import { clearSignedIn, isSignedIn } from '../utils/session';
 
 const INACTIVITY_MS = 5 * 60 * 1000;
 const WARN_AT_MS = 4.5 * 60 * 1000;
@@ -35,13 +37,20 @@ export default function InactivityGuard({ children }) {
     location.pathname.startsWith('/settings');
 
   const logout = useCallback(() => {
-    localStorage.removeItem('token');
-    setWarnOpen(false);
-    warnShown.current = false;
-    navigate('/', {
-      replace: true,
-      state: { inactivityMessage: 'You were logged out due to inactivity.' },
-    });
+    void (async () => {
+      try {
+        await api.post('/api/auth/logout', null, { skipSuccessPopup: true });
+      } catch {
+        /* ignore */
+      }
+      clearSignedIn();
+      setWarnOpen(false);
+      warnShown.current = false;
+      navigate('/', {
+        replace: true,
+        state: { inactivityMessage: 'You were logged out due to inactivity.' },
+      });
+    })();
   }, [navigate]);
 
   const staySignedIn = useCallback(() => {
@@ -62,7 +71,7 @@ export default function InactivityGuard({ children }) {
   }, []);
 
   useEffect(() => {
-    if (!isAuthedRoute || !localStorage.getItem('token')) {
+    if (!isAuthedRoute || !isSignedIn()) {
       setWarnOpen(false);
       return undefined;
     }
@@ -85,7 +94,7 @@ export default function InactivityGuard({ children }) {
     }
 
     const tick = setInterval(() => {
-      if (!localStorage.getItem('token')) return;
+      if (!isSignedIn()) return;
       if (busyCount.current > 0) {
         lastActivity.current = Date.now();
         return;

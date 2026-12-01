@@ -21,14 +21,10 @@ const RECIPIENT_BASE_WHERE = `
 
 let messagesSchemaReady = false;
 async function ensureMessagesSchema() {
-  if (messagesSchemaReady) return;
-  await pool.query(`
-    ALTER TABLE messages
-      ADD COLUMN IF NOT EXISTS image_path TEXT,
-      ADD COLUMN IF NOT EXISTS image_mime TEXT,
-      ADD COLUMN IF NOT EXISTS from_style TEXT NOT NULL DEFAULT 'portal'
-  `);
-  messagesSchemaReady = true;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 function escapeHtml(value) {

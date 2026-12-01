@@ -380,9 +380,12 @@ async function buildPettyCashPdf(entries, summary = {}, meta = {}) {
       }
     );
     y -= 14;
+    const carried = Number(summary.carried_forward) || 0;
+    const carryNote =
+      carried > 0 ? ` · Brought forward ${moneyLabel(carried)}` : '';
     safeDrawText(
       page,
-      `Total ${moneyLabel(summary.total_amount)} · Used ${moneyLabel(summary.used_amount)} · Pending ${moneyLabel(summary.pending_amount)} (Total − Used)`,
+      `Total ${moneyLabel(summary.total_amount)} · Used ${moneyLabel(summary.used_amount)} · Pending ${moneyLabel(summary.pending_amount)} (Total − Used)${carryNote}`,
       {
         x: margin,
         y,

@@ -4,41 +4,17 @@ let ensured = false;
 let ensurePromise = null;
 
 async function runEnsureExamCongratsSchema() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS exam_congratulations (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-      exam_label TEXT NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      seen_at TIMESTAMPTZ,
-      UNIQUE (user_id)
-    )
-  `);
-  await pool.query(`
-    ALTER TABLE exam_congratulations DROP CONSTRAINT IF EXISTS exam_congratulations_user_id_exam_label_key
-  `);
-  await pool.query(`
-    DO $$
-    BEGIN
-      IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conname = 'exam_congratulations_user_id_key'
-      ) THEN
-        ALTER TABLE exam_congratulations ADD CONSTRAINT exam_congratulations_user_id_key UNIQUE (user_id);
-      END IF;
-    END $$
-  `);
-  ensured = true;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 async function ensureExamCongratsSchema() {
-  if (ensured) return;
-  if (!ensurePromise) {
-    ensurePromise = runEnsureExamCongratsSchema().catch((err) => {
-      ensurePromise = null;
-      throw err;
-    });
-  }
-  await ensurePromise;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 async function pendingExamCongrats(userId) {

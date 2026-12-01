@@ -14,6 +14,7 @@ import { readStoredSalesPin, storeSalesPin } from './salesPinStorage';
 import '../admin/AdminDashboard.css';
 import '../team-leader/TeamLeaderDashboard.css';
 import './SalesTargetsDashboard.css';
+import { clearSignedIn } from '../../utils/session';
 import {
   ProgressRing,
   formatAmount,
@@ -423,7 +424,7 @@ export default function SalesTargetsDashboard() {
           code === 'ACCOUNT_LOCKED' ||
           code === 'ACCOUNT_RESIGNED'
         ) {
-          localStorage.removeItem('token');
+          clearSignedIn();
           navigate('/', { replace: true });
           return;
         }

@@ -41,64 +41,17 @@ async function refreshDesignationCache() {
 }
 
 async function runEnsureDesignationsSchema() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS designations (
-      id                   BIGSERIAL PRIMARY KEY,
-      name                 TEXT NOT NULL,
-      tl_dashboard_access  BOOLEAN NOT NULL DEFAULT false,
-      created_by           BIGINT REFERENCES users(id) ON DELETE SET NULL,
-      created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      CONSTRAINT designations_name_unique UNIQUE (name)
-    )
-  `);
-  await pool.query(
-    `CREATE UNIQUE INDEX IF NOT EXISTS designations_name_lower_idx ON designations (lower(name))`
-  );
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
 
-  for (const name of DESIGNATION_OPTIONS) {
-    const tl = TEAM_LEAD_LIKE_DESIGNATIONS.includes(name);
-    await pool.query(
-      `
-        INSERT INTO designations (name, tl_dashboard_access)
-        VALUES ($1, $2)
-        ON CONFLICT DO NOTHING
-      `,
-      [name, tl]
-    );
-  }
-
-  try {
-    await pool.query(`ALTER TABLE designations ENABLE ROW LEVEL SECURITY`);
-    await pool.query(`
-      DO $$
-      BEGIN
-        CREATE POLICY designations_no_anon ON designations
-          FOR ALL TO anon USING (false) WITH CHECK (false);
-      EXCEPTION
-        WHEN duplicate_object THEN NULL;
-      END $$
-    `);
-  } catch {
-    /* local Postgres without RLS roles */
-  }
-
-  await refreshDesignationCache();
 }
 
 async function ensureDesignationsSchema() {
-  if (ensured) return;
-  if (!ensurePromise) {
-    ensurePromise = runEnsureDesignationsSchema()
-      .then(() => {
-        ensured = true;
-      })
-      .catch((err) => {
-        ensurePromise = null;
-        throw err;
-      });
-  }
-  await ensurePromise;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 module.exports = {

@@ -5,6 +5,8 @@ import { useAuthUser } from '../context/AuthUserContext';
 import TeamFilterSelect from '../components/TeamFilterSelect';
 import { canAssignRoles } from '../utils/permissions';
 import './AdminDashboard.css';
+import { clearSignedIn } from '../utils/session';
+
 
 const RANGE_OPTIONS = [
   { value: '24h', label: 'Last 24 hours' },
@@ -123,7 +125,7 @@ function LoginLogs() {
         setRole(data.role);
       } catch {
         if (!active) return;
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
       } finally {
         if (active) setChecking(false);

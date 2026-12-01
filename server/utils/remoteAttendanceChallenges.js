@@ -33,64 +33,10 @@ const {
 } = require('./remoteCheckWindows');
 
 async function ensureChallengeTable() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS attendance_challenges (
-      id                  BIGSERIAL PRIMARY KEY,
-      user_id             INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      shift_date          TEXT NOT NULL,
-      seq                 INTEGER NOT NULL CHECK (seq >= 1 AND seq <= 12),
-      kind                TEXT NOT NULL CHECK (kind IN ('start', 'random', 'checkout')),
-      hour_key            TEXT NOT NULL,
-      scheduled_at       TIMESTAMPTZ NOT NULL,
-      late_at             TIMESTAMPTZ NOT NULL,
-      absent_at           TIMESTAMPTZ NOT NULL,
-      notified_at         TIMESTAMPTZ,
-      status              TEXT NOT NULL DEFAULT 'pending'
-                        CHECK (status IN ('pending', 'notified', 'verified', 'late', 'missed')),
-      attendance_log_id  BIGINT REFERENCES attendance_logs(id) ON DELETE SET NULL,
-      created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-  `);
-  await pool.query(`
-    CREATE UNIQUE INDEX IF NOT EXISTS attendance_challenges_user_date_seq
-      ON attendance_challenges (user_id, shift_date, seq)
-  `);
-  await pool.query(`
-    CREATE UNIQUE INDEX IF NOT EXISTS attendance_challenges_user_hour_key
-      ON attendance_challenges (user_id, hour_key)
-  `);
-  await pool.query(`
-    CREATE INDEX IF NOT EXISTS attendance_challenges_due_idx
-      ON attendance_challenges (scheduled_at, status)
-  `);
-  await pool.query(`ALTER TABLE attendance_challenges DROP CONSTRAINT IF EXISTS attendance_challenges_seq_check`);
-  await pool.query(`
-    DO $$
-    BEGIN
-      ALTER TABLE attendance_challenges
-        ADD CONSTRAINT attendance_challenges_seq_check
-        CHECK (seq >= 1 AND seq <= 12);
-    EXCEPTION
-      WHEN duplicate_object THEN NULL;
-    END $$;
-  `);
-  await pool.query(`
-    ALTER TABLE users
-      ADD COLUMN IF NOT EXISTS remote_check_count INTEGER NOT NULL DEFAULT 5
-  `);
-  await pool.query(
-    `ALTER TABLE attendance_challenges DROP CONSTRAINT IF EXISTS attendance_challenges_kind_check`
-  );
-  await pool.query(`
-    DO $$
-    BEGIN
-      ALTER TABLE attendance_challenges
-        ADD CONSTRAINT attendance_challenges_kind_check
-        CHECK (kind IN ('start', 'random', 'checkout'));
-    EXCEPTION
-      WHEN duplicate_object THEN NULL;
-    END $$;
-  `);
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 async function loadChallenges(userId, shiftDate) {
@@ -242,70 +188,10 @@ async function scheduleFlexibleFollowUps(user, shiftDate, now = new Date()) {
 }
 
 async function ensureFlexibleChallenges(user, shiftDate, now) {
-  const checkCount = checkCountFromUser(user);
-  const startWindows = flexibleStartWindows(shiftDate, user);
-  await pool.query(
-    `
-      DELETE FROM attendance_challenges
-      WHERE user_id = $1
-        AND shift_date = $2
-        AND seq > $3
-        AND status IN ('pending', 'notified')
-    `,
-    [user.id, shiftDate, checkCount]
-  );
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
 
-  let existing = await loadChallenges(user.id, shiftDate);
-  const startRow = existing.find((row) => Number(row.seq) === 1 || row.kind === 'start');
-  const startDone = startRow && DONE_STATES.has(startRow.status);
-  if (!startDone) {
-    await pool.query(
-      `
-        DELETE FROM attendance_challenges
-        WHERE user_id = $1
-          AND shift_date = $2
-          AND seq > 1
-          AND status IN ('pending', 'notified')
-      `,
-      [user.id, shiftDate]
-    );
-  }
-
-  if (!startRow) {
-    await insertPlan(user, shiftDate, [
-      { seq: 1, kind: 'start', scheduled_at: startWindows.scheduled_at },
-    ]);
-  } else if (['pending', 'notified'].includes(startRow.status)) {
-    await pool.query(
-      `
-        UPDATE attendance_challenges
-        SET scheduled_at = $3, late_at = $4, absent_at = $5, kind = 'start'
-        WHERE id = $1 AND user_id = $2 AND status IN ('pending', 'notified')
-      `,
-      [startRow.id, user.id, startWindows.scheduled_at, startWindows.late_at, startWindows.absent_at]
-    );
-  } else if (new Date(startRow.scheduled_at).getTime() !== startWindows.scheduled_at.getTime()) {
-    await pool.query(
-      `
-        UPDATE attendance_challenges
-        SET scheduled_at = $3, kind = 'start'
-        WHERE id = $1 AND user_id = $2
-      `,
-      [startRow.id, user.id, startWindows.scheduled_at]
-    );
-  }
-
-  existing = await loadChallenges(user.id, shiftDate);
-  const start = existing.find((row) => Number(row.seq) === 1 || row.kind === 'start');
-  const checkoutDone = existing.some((row) => row.kind === 'checkout' && DONE_STATES.has(row.status));
-  if (checkoutDone) {
-    await cancelPendingFollowUps(user.id, shiftDate);
-    return loadChallenges(user.id, shiftDate);
-  }
-  if (start && DONE_STATES.has(start.status) && start.status !== 'missed') {
-    return scheduleFlexibleFollowUps(user, shiftDate, now);
-  }
-  return loadChallenges(user.id, shiftDate);
 }
 
 async function ensureChallengesForUser(user, shiftDate, now = new Date()) {

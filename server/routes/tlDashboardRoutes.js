@@ -4,6 +4,10 @@ const { requireRole } = require('../middleware/permissions');
 const { requireTPin } = require('../middleware/tPin');
 const { requireTlViewPin } = require('../middleware/tlViewPin');
 const {
+  pinOtpRequestLimiter,
+  pinOtpVerifyLimiter,
+} = require('../middleware/authRateLimit');
+const {
   getAccess,
   listCategories,
   listAssignableUsers,
@@ -31,14 +35,19 @@ router.get('/access', getAccess);
 router.get('/', requireTlViewPin(), listCategories);
 
 // Viewers (team leaders / assignees): set / change viewer PIN to open the board
-router.post('/view-pin/otp', requestViewPinOtp);
-router.post('/view-pin/otp/verify', verifyViewPinOtp);
-router.post('/view-pin', setViewPin);
+router.post('/view-pin/otp', pinOtpRequestLimiter, requestViewPinOtp);
+router.post('/view-pin/otp/verify', pinOtpVerifyLimiter, verifyViewPinOtp);
+router.post('/view-pin', pinOtpVerifyLimiter, setViewPin);
 
 // CEO/manager: set / change T-Pin (password, current pin, or email OTP)
-router.post('/t-pin/otp', requireRole('ceo', 'manager'), requestTPinOtp);
-router.post('/t-pin/otp/verify', requireRole('ceo', 'manager'), verifyTPinOtp);
-router.post('/t-pin', requireRole('ceo', 'manager'), setTPin);
+router.post('/t-pin/otp', pinOtpRequestLimiter, requireRole('ceo', 'manager'), requestTPinOtp);
+router.post(
+  '/t-pin/otp/verify',
+  pinOtpVerifyLimiter,
+  requireRole('ceo', 'manager'),
+  verifyTPinOtp
+);
+router.post('/t-pin', pinOtpVerifyLimiter, requireRole('ceo', 'manager'), setTPin);
 
 router.get('/assignable-users', requireRole('ceo', 'manager'), listAssignableUsers);
 

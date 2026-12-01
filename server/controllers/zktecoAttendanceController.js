@@ -1,15 +1,10 @@
 const pool = require('../config/db');
 
 async function ensureZktecoTable() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS zkteco_attendance_logs (
-      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      user_id TEXT NOT NULL,
-      punch_time TIMESTAMPTZ NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      UNIQUE (user_id, punch_time)
-    )
-  `);
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 async function listZktecoAttendance(req, res) {

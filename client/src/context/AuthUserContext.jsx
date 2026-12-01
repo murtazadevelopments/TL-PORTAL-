@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import api from '../api/client';
+import { clearSignedIn, isSignedIn, markSignedIn } from '../utils/session';
 
 const AuthUserContext = createContext(null);
 
@@ -18,6 +19,7 @@ export function AuthUserProvider({ children }) {
     const run = (async () => {
       try {
         const { data } = await api.get('/api/users/me');
+        markSignedIn();
         setUser(data);
         setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
         return data;
@@ -29,9 +31,11 @@ export function AuthUserProvider({ children }) {
             (code === 'ACCOUNT_BLOCKED' ||
               code === 'ACCOUNT_DEACTIVATED' ||
               code === 'ACCOUNT_LOCKED' ||
-              code === 'ACCOUNT_RESIGNED'))
+              code === 'ACCOUNT_RESIGNED' ||
+              code === 'SESSION_REVOKED' ||
+              code === 'SESSION_REQUIRED'))
         ) {
-          localStorage.removeItem('token');
+          clearSignedIn();
           navigate('/', { replace: true });
           return null;
         }
@@ -49,13 +53,25 @@ export function AuthUserProvider({ children }) {
     let active = true;
     (async () => {
       setLoading(true);
-      const data = await refreshUser();
-      if (!active) return;
-      if (!data) {
-        setLoading(false);
+      if (!isSignedIn()) {
+        // Cookie may still be valid after flag cleared — try once silently.
+        try {
+          const { data } = await api.get('/api/users/me');
+          if (!active) return;
+          markSignedIn();
+          setUser(data);
+          setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
+        } catch {
+          if (!active) return;
+        } finally {
+          if (active) setLoading(false);
+        }
         return;
       }
+      const data = await refreshUser();
+      if (!active) return;
       setLoading(false);
+      if (!data) return;
     })();
     return () => {
       active = false;
@@ -72,13 +88,17 @@ export function AuthUserProvider({ children }) {
       if (clearPush) {
         try {
           const { clearDevicePushSubscription } = await import('../utils/pushNotifications');
-          // DELETE runs before token clear; short timeout; never blocks logout.
           await clearDevicePushSubscription({ timeoutMs: 2500 });
         } catch {
           /* ignore */
         }
       }
-      localStorage.removeItem('token');
+      try {
+        await api.post('/api/auth/logout', null, { skipSuccessPopup: true });
+      } catch {
+        /* still clear local flag */
+      }
+      clearSignedIn();
       setUser(null);
       setPermissions([]);
       navigate('/', { replace: true });

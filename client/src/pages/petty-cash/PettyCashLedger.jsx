@@ -22,6 +22,22 @@ function currentMonthKey() {
   return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' }).slice(0, 7);
 }
 
+function previousMonthKey(monthKey) {
+  const key = String(monthKey || '');
+  if (!/^\d{4}-\d{2}$/.test(key)) return '';
+  const year = Number(key.slice(0, 4));
+  const month = Number(key.slice(5, 7));
+  const prev = new Date(Date.UTC(year, month - 2, 1));
+  return `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function monthLabel(monthKey) {
+  if (!/^\d{4}-\d{2}$/.test(String(monthKey || ''))) return '';
+  const [y, m] = monthKey.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1, 1));
+  return d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
 function toDateTimeLocalValue(value) {
   const d = value ? new Date(value) : new Date();
   if (Number.isNaN(d.getTime())) {
@@ -184,6 +200,8 @@ export default function PettyCashLedger({ mode, holderUserId, backTo }) {
     total_amount: 0,
     used_amount: 0,
     pending_amount: 0,
+    carried_forward: 0,
+    month_additions: 0,
     count: 0,
   });
   const [canEdit, setCanEdit] = useState(false);
@@ -215,6 +233,13 @@ export default function PettyCashLedger({ mode, holderUserId, backTo }) {
     return 'Petty cash';
   }, [mode, owner]);
 
+  const carriedForward = Number(summary.carried_forward) || 0;
+  const previousMonthName = useMemo(
+    () => monthLabel(previousMonthKey(month)),
+    [month]
+  );
+  const hasFundRows = carriedForward > 0 || fundAdditions.length > 0;
+
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -232,6 +257,8 @@ export default function PettyCashLedger({ mode, holderUserId, backTo }) {
           total_amount: 0,
           used_amount: 0,
           pending_amount: 0,
+          carried_forward: 0,
+          month_additions: 0,
           count: 0,
         };
       setSummary(nextSummary);
@@ -547,7 +574,7 @@ export default function PettyCashLedger({ mode, holderUserId, backTo }) {
           />
         </label>
         <p className="petty-formula">
-          Pending amount = Total amount − Used amount
+          Pending amount = Total amount − Used amount. Positive pending carries into the next month.
         </p>
         <div className="petty-export">
           <button
@@ -631,7 +658,7 @@ export default function PettyCashLedger({ mode, holderUserId, backTo }) {
         <h2 className="petty-section-title">Total amount details</h2>
         {loading ? (
           <p className="petty-empty">Loading…</p>
-        ) : fundAdditions.length === 0 ? (
+        ) : !hasFundRows ? (
           <p className="petty-empty">No total amount additions for this month.</p>
         ) : (
           <div className="petty-table-wrap">
@@ -644,6 +671,16 @@ export default function PettyCashLedger({ mode, holderUserId, backTo }) {
                 </tr>
               </thead>
               <tbody>
+                {carriedForward > 0 ? (
+                  <tr key="carried-forward">
+                    <td>
+                      Brought forward
+                      {previousMonthName ? ` from ${previousMonthName}` : ''}
+                    </td>
+                    <td>{formatMoney(carriedForward)}</td>
+                    {canEdit ? <td>—</td> : null}
+                  </tr>
+                ) : null}
                 {fundAdditions.map((row) => (
                   <tr key={row.id}>
                     <td>{formatDateTime(row.occurred_at || row.created_at)}</td>

@@ -11,6 +11,8 @@ import '../team-leader/TeamLeaderDashboard.css';
 import './SalesTargetsDashboard.css';
 import { formatAmount, formatPeriod, daysInPeriod } from './salesUi';
 import { isCeo } from '../../utils/permissions';
+import { clearSignedIn } from '../../utils/session';
+
 
 function formatDayDate(isoDay) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(isoDay || ''))) return isoDay || '—';
@@ -117,7 +119,7 @@ export default function SalesDailyTargetsPage({ agentView = false }) {
       } catch (err) {
         if (!active) return;
         if (err.response?.status === 401) {
-          localStorage.removeItem('token');
+          clearSignedIn();
           navigate('/', { replace: true });
           return;
         }

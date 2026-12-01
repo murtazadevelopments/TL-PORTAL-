@@ -6,22 +6,10 @@ let ensured = false;
 let ensurePromise = null;
 
 async function ensureFlexibleHoursColumn() {
-  if (ensured) return;
-  if (!ensurePromise) {
-    ensurePromise = pool
-      .query(
-        `ALTER TABLE users
-           ADD COLUMN IF NOT EXISTS flexible_hours BOOLEAN NOT NULL DEFAULT false`
-      )
-      .then(() => {
-        ensured = true;
-      })
-      .catch((err) => {
-        ensurePromise = null;
-        throw err;
-      });
-  }
-  await ensurePromise;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 function userFlexibleHours(user) {

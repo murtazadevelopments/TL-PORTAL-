@@ -6,6 +6,7 @@ import { useAuthUser } from '../../context/AuthUserContext';
 import {
   canAccessAdmin,
   canManageSubordinateStaff,
+  canViewPayrollBanking,
   hasPermission,
 } from '../../utils/permissions';
 import { BRANCH_OPTIONS } from '../../utils/employeeScope';
@@ -51,6 +52,8 @@ import {
 } from '../../utils/contactFormat';
 import LowerStaffPayroll from './LowerStaffPayroll';
 import './AdminDashboard.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 const FALLBACK_SHIFT_OPTIONS = ['Evening', 'Night'];
 
@@ -674,6 +677,12 @@ function EmployeesPage() {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [filters, setFilters] = useState(EMPTY_FILTERS);
+  /** When set, list rows come from server search (full CNIC match in SQL, masked in response). */
+  const [serverSearchEmployees, setServerSearchEmployees] = useState(null);
+  const [serverSearching, setServerSearching] = useState(false);
+  const [listPage, setListPage] = useState(1);
+  const [listTotal, setListTotal] = useState(0);
+  const LIST_PAGE_SIZE = 25;
   const [sortBy, setSortBy] = useState('employee_id');
   const [statusTab, setStatusTab] = useState(() => {
     return parseEmployeeStatusTab(searchParams.get('status'));
@@ -681,6 +690,10 @@ function EmployeesPage() {
 
   const [selectedId, setSelectedId] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [bankingDetail, setBankingDetail] = useState(null);
+  const [bankingLoading, setBankingLoading] = useState(false);
+  const [bankingError, setBankingError] = useState('');
+  const [bankingRevealed, setBankingRevealed] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [editForm, setEditForm] = useState(EMPTY_EDIT);
   const [fieldErrors, setFieldErrors] = useState({});
@@ -750,6 +763,7 @@ function EmployeesPage() {
   const canEditOnsiteEmployees =
     hasPermission(permissions, 'employees:edit', role) || canAddEmployees;
   const canEditEmployees = canEditOnsiteEmployees || canRemoteEmployees;
+  const canRevealBanking = canViewPayrollBanking(role, permissions);
 
   useEffect(() => {
     setStatusTab(parseEmployeeStatusTab(searchParams.get('status')));
@@ -771,6 +785,56 @@ function EmployeesPage() {
     const id = setTimeout(() => setDebouncedSearch(search), 300);
     return () => clearTimeout(id);
   }, [search]);
+
+  useEffect(() => {
+    const q = debouncedSearch.trim();
+    const hasFilter =
+      (filters.department && filters.department !== 'all') ||
+      (filters.branch && filters.branch !== 'all') ||
+      (filters.shift && filters.shift !== 'all');
+    if (!q && !hasFilter) {
+      setServerSearchEmployees(null);
+      setServerSearching(false);
+      return undefined;
+    }
+    let active = true;
+    setServerSearching(true);
+    const params = {
+      page: listPage,
+      limit: LIST_PAGE_SIZE,
+      sort: sortBy || 'employee_id',
+    };
+    if (q) params.q = q;
+    if (filters.department && filters.department !== 'all') {
+      params.department = filters.department;
+    }
+    if (filters.branch && filters.branch !== 'all') params.branch = filters.branch;
+    if (filters.shift && filters.shift !== 'all') params.shift = filters.shift;
+    api
+      .get('/api/admin/employees', { params })
+      .then(({ data }) => {
+        if (!active) return;
+        const items = Array.isArray(data) ? data : data?.items || data?.employees || [];
+        setServerSearchEmployees(items);
+        setListTotal(Number(data?.total ?? data?.pagination?.total ?? items.length) || 0);
+      })
+      .catch(() => {
+        if (!active) return;
+        // Fall back to local filter of the cached list if search request fails.
+        setServerSearchEmployees(null);
+      })
+      .finally(() => {
+        if (active) setServerSearching(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [debouncedSearch, filters.department, filters.branch, filters.shift, listPage, sortBy]);
+
+  useEffect(() => {
+    setListPage(1);
+  }, [debouncedSearch, filters.department, filters.branch, filters.shift, statusTab, sortBy]);
+
 
   useEffect(() => {
     if (authLoading) return undefined;
@@ -808,9 +872,22 @@ function EmployeesPage() {
           setLoading(false);
         } else {
         try {
-          const { data: employeesData } = await api.get('/api/admin/employees');
+          const [pageRes, legacyRes] = await Promise.all([
+            api.get('/api/admin/employees', {
+              params: { page: 1, limit: 25, sort: 'employee_id' },
+            }),
+            api.get('/api/admin/employees', { params: { legacy: 1 } }),
+          ]);
           if (!active) return;
-          setEmployees(Array.isArray(employeesData) ? employeesData : []);
+          const pageData = pageRes.data;
+          const items = Array.isArray(pageData)
+            ? pageData
+            : pageData?.items || pageData?.employees || [];
+          setEmployees(Array.isArray(legacyRes.data) ? legacyRes.data : items);
+          setListTotal(
+            Number(pageData?.total ?? pageData?.pagination?.total ?? items.length) || 0
+          );
+          setListPage(1);
         } catch (err) {
           if (!active) return;
           if (err.response?.status === 403) {
@@ -821,7 +898,7 @@ function EmployeesPage() {
             return;
           }
           if (err.response?.status === 401) {
-            localStorage.removeItem('token');
+            clearSignedIn();
             navigate('/', { replace: true });
             return;
           }
@@ -832,7 +909,7 @@ function EmployeesPage() {
         }
       } catch (err) {
         if (!active) return;
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
       } finally {
         if (active) setCheckingAuth(false);
@@ -849,8 +926,20 @@ function EmployeesPage() {
     setLoading(true);
     setListError('');
     try {
-      const { data } = await api.get('/api/admin/employees');
-      setEmployees(Array.isArray(data) ? data : []);
+      const [pageRes, legacyRes] = await Promise.all([
+        api.get('/api/admin/employees', {
+          params: { page: listPage || 1, limit: LIST_PAGE_SIZE, sort: sortBy || 'employee_id' },
+        }),
+        api.get('/api/admin/employees', { params: { legacy: 1 } }),
+      ]);
+      const pageData = pageRes.data;
+      const items = Array.isArray(pageData)
+        ? pageData
+        : pageData?.items || pageData?.employees || [];
+      setEmployees(Array.isArray(legacyRes.data) ? legacyRes.data : items);
+      setListTotal(
+        Number(pageData?.total ?? pageData?.pagination?.total ?? items.length) || 0
+      );
     } catch (err) {
       if (err.response?.status === 403) {
         setListError(
@@ -860,7 +949,7 @@ function EmployeesPage() {
         return;
       }
       if (err.response?.status === 401) {
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
         return;
       }
@@ -1489,30 +1578,37 @@ function EmployeesPage() {
   );
 
   const filtered = useMemo(() => {
-    const q = debouncedSearch.trim().toLowerCase();
+    const usingServerSearch = Array.isArray(serverSearchEmployees);
+    const portalSource = usingServerSearch
+      ? serverSearchEmployees.filter((e) => !isLowerStaffRow(e))
+      : portalEmployees;
+    const lowerSource = usingServerSearch
+      ? serverSearchEmployees.filter((e) => isLowerStaffRow(e) && !isClosedAccount(e))
+      : lowerStaff;
+    const closedLowerSource = usingServerSearch
+      ? serverSearchEmployees.filter((e) => isLowerStaffRow(e) && isClosedAccount(e))
+      : closedLowerStaff;
+
     const source =
       statusTab === 'subordinate-staff'
-        ? lowerStaff
+        ? lowerSource
         : statusTab === 'resigned' || statusTab === 'terminated'
-          ? [...portalEmployees, ...closedLowerStaff]
-          : portalEmployees;
+          ? [...portalSource, ...closedLowerSource]
+          : portalSource;
 
     const matched = source.filter((e) => {
       if (statusTab === 'subordinate-staff') {
+        // Text/CNIC already applied server-side when usingServerSearch.
+        if (usingServerSearch) return true;
+        const q = debouncedSearch.trim().toLowerCase();
         if (!q) return true;
         const extra = `${e.staff_extra_1_label || ''} ${e.staff_extra_1_text || ''} ${e.staff_extra_2_label || ''} ${e.staff_extra_2_text || ''}`;
-        const qDigits = q.replace(/\D/g, '');
-        const contactDigits = String(e.contact_number || '').replace(/\D/g, '');
-        const cnicDigits = String(e.cnic_number || '').replace(/\D/g, '');
         return (
           fullName(e).toLowerCase().includes(q) ||
           String(e.email || '').toLowerCase().includes(q) ||
           String(e.contact_number || '').toLowerCase().includes(q) ||
-          String(e.cnic_number || '').toLowerCase().includes(q) ||
           String(e.branch || '').toLowerCase().includes(q) ||
-          extra.toLowerCase().includes(q) ||
-          (qDigits.length >= 3 &&
-            (contactDigits.includes(qDigits) || cnicDigits.includes(qDigits)))
+          extra.toLowerCase().includes(q)
         );
       }
       if (statusTab === 'active' && e.status !== 'active') return false;
@@ -1546,39 +1642,58 @@ function EmployeesPage() {
       ) {
         return false;
       }
-      if (
-        filters.department !== 'all' &&
-        String(e.department || '').trim().toLowerCase() !== String(filters.department).trim().toLowerCase()
-      ) {
-        return false;
+      // department/branch/shift are applied server-side when usingServerSearch
+      if (!usingServerSearch) {
+        if (
+          filters.department !== 'all' &&
+          String(e.department || '').trim().toLowerCase() !==
+            String(filters.department).trim().toLowerCase()
+        ) {
+          return false;
+        }
+        if (filters.branch !== 'all' && e.branch !== filters.branch) return false;
+        if (filters.shift !== 'all' && e.shift !== filters.shift) return false;
       }
-      if (filters.branch !== 'all' && e.branch !== filters.branch) return false;
-      if (filters.shift !== 'all' && e.shift !== filters.shift) return false;
 
+      if (usingServerSearch) return true;
+      const q = debouncedSearch.trim().toLowerCase();
       if (!q) return true;
       const name = fullName(e).toLowerCase();
       const username = String(e.username || '').toLowerCase();
       const empId = String(e.employee_id || '').toLowerCase();
       const email = String(e.email || '').toLowerCase();
       const contact = String(e.contact_number || '').toLowerCase();
-      const cnic = String(e.cnic_number || '').toLowerCase();
-      const qDigits = q.replace(/\D/g, '');
-      const contactDigits = String(e.contact_number || '').replace(/\D/g, '');
-      const cnicDigits = String(e.cnic_number || '').replace(/\D/g, '');
       return (
         name.includes(q) ||
         email.includes(q) ||
         contact.includes(q) ||
-        cnic.includes(q) ||
         username.includes(q) ||
-        empId.includes(q) ||
-        (qDigits.length >= 3 &&
-          (contactDigits.includes(qDigits) || cnicDigits.includes(qDigits)))
+        empId.includes(q)
       );
     });
 
     return sortEmployeesList(matched, sortBy);
-  }, [portalEmployees, lowerStaff, closedLowerStaff, debouncedSearch, filters, statusTab, sortBy]);
+  }, [
+    portalEmployees,
+    lowerStaff,
+    closedLowerStaff,
+    serverSearchEmployees,
+    debouncedSearch,
+    filters,
+    statusTab,
+    sortBy,
+  ]);
+
+  const pagedFiltered = useMemo(() => {
+    if (Array.isArray(serverSearchEmployees)) return filtered;
+    const start = (Math.max(1, listPage) - 1) * LIST_PAGE_SIZE;
+    return filtered.slice(start, start + LIST_PAGE_SIZE);
+  }, [filtered, serverSearchEmployees, listPage, LIST_PAGE_SIZE]);
+
+  const directoryTotal = Array.isArray(serverSearchEmployees)
+    ? listTotal
+    : filtered.length;
+  const directoryPages = Math.max(1, Math.ceil(directoryTotal / LIST_PAGE_SIZE));
 
   const selectedListRow = useMemo(
     () => employees.find((e) => String(e.id) === String(selectedId)) || null,
@@ -1617,6 +1732,9 @@ function EmployeesPage() {
     setSaveError('');
     setSaveSuccess('');
     setFieldErrors({});
+    setBankingDetail(null);
+    setBankingError('');
+    setBankingRevealed(false);
 
     try {
       const { data } = await api.get(`/api/admin/employees/${id}`);
@@ -1650,6 +1768,24 @@ function EmployeesPage() {
       setSaveError(err.response?.data?.message || 'Failed to load employee details.');
     } finally {
       setDetailLoading(false);
+    }
+  }
+
+  async function revealBanking() {
+    if (!selectedId || !canRevealBanking) return;
+    setBankingLoading(true);
+    setBankingError('');
+    try {
+      const { data } = await api.get(`/api/payroll/employees/${selectedId}/banking`);
+      setBankingDetail(data);
+      setBankingRevealed(true);
+    } catch (err) {
+      setBankingError(
+        err.response?.data?.message || 'Failed to load banking details.'
+      );
+      setBankingRevealed(false);
+    } finally {
+      setBankingLoading(false);
     }
   }
 
@@ -2821,7 +2957,7 @@ function EmployeesPage() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((row) => {
+                {pagedFiltered.map((row) => {
                   const missingAdmin = missingAdminFields(row);
                   const missingEmployee = missingEmployeePortalFields(row);
                   const incomplete = missingAdmin.length > 0 || missingEmployee.length > 0;
@@ -3140,6 +3276,40 @@ function EmployeesPage() {
                 })}
               </tbody>
             </table>
+          )}
+          {!loading && !listError && directoryTotal > LIST_PAGE_SIZE && (
+            <div
+              className="pagination-bar"
+              style={{
+                display: 'flex',
+                gap: '0.75rem',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                padding: '0.75rem 0',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span className="muted">
+                Page {Math.min(listPage, directoryPages)} of {directoryPages} · {directoryTotal}{' '}
+                total
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={listPage <= 1}
+                onClick={() => setListPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={listPage >= directoryPages}
+                onClick={() => setListPage((p) => Math.min(directoryPages, p + 1))}
+              >
+                Next
+              </button>
+            </div>
           )}
         </div>
 
@@ -3802,11 +3972,65 @@ function EmployeesPage() {
                 <div className="detail-subsection">
                 <h3>Bank details</h3>
                 <div className="detail-grid">
-                  <DetailFact label="Bank name">{detail.bank_name}</DetailFact>
-                  <DetailFact label="Account title">{detail.account_title}</DetailFact>
-                  <DetailFact label="IBAN">{detail.iban}</DetailFact>
-                  <DetailFact label="Account number">{detail.account_number}</DetailFact>
+                  <DetailFact label="Bank name">
+                    {bankingRevealed && bankingDetail
+                      ? bankingDetail.bank_name
+                      : detail.bank_name}
+                  </DetailFact>
+                  <DetailFact label="Account title">
+                    {bankingRevealed && bankingDetail
+                      ? bankingDetail.account_title
+                      : detail.account_title}
+                  </DetailFact>
+                  <DetailFact label="IBAN">
+                    {bankingRevealed && bankingDetail
+                      ? bankingDetail.iban
+                      : detail.iban}
+                  </DetailFact>
+                  <DetailFact label="Account number">
+                    {bankingRevealed && bankingDetail
+                      ? bankingDetail.account_number
+                      : detail.account_number}
+                  </DetailFact>
                 </div>
+                {canRevealBanking ? (
+                  <div style={{ marginTop: '0.75rem' }}>
+                    {!bankingRevealed ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          revealBanking();
+                        }}
+                        disabled={bankingLoading}
+                      >
+                        {bankingLoading ? 'Loading…' : 'Reveal full banking details'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setBankingRevealed(false);
+                          setBankingDetail(null);
+                        }}
+                      >
+                        Hide full banking details
+                      </button>
+                    )}
+                    {bankingError ? (
+                      <p className="muted" style={{ marginTop: '0.5rem' }}>
+                        {bankingError}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : detail.banking_masked ? (
+                  <p className="muted" style={{ marginTop: '0.5rem' }}>
+                    Full account numbers are hidden. Ask the CEO for payroll banking access.
+                  </p>
+                ) : null}
                 </div>
 
                 {(detail.staff_extra_1_label ||

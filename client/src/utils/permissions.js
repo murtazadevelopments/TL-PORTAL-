@@ -143,6 +143,11 @@ export function canManageSubordinateStaff(role, permissions) {
   return hasPermission(permissions, 'staff:subordinate', role);
 }
 
+/** Full bank account / IBAN reveal (payroll). Directory lists only show masked values. */
+export function canViewPayrollBanking(role, permissions) {
+  return hasPermission(permissions, 'payroll:banking', role);
+}
+
 /** CEO/manager can open every assigned petty cash dashboard by name. */
 export function canOverseePettyCash(role) {
   return isCeoOrManager(role);

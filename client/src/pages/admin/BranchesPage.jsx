@@ -5,6 +5,8 @@ import { useAuthUser } from '../../context/AuthUserContext';
 import { canAccessAdmin, hasPermission, isCeoOrManager } from '../../utils/permissions';
 import { useFlashSuccess } from '../../utils/successPopup';
 import './AdminDashboard.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 function ipsFromBranch(branch) {
   if (Array.isArray(branch?.ip_addresses) && branch.ip_addresses.length) {
@@ -76,7 +78,7 @@ export default function BranchesPage() {
         setPermissions(Array.isArray(data.permissions) ? data.permissions : []);
       } catch {
         if (!active) return;
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
       } finally {
         if (active) setChecking(false);

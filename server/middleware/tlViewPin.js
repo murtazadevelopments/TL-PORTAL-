@@ -3,12 +3,10 @@ const pool = require('../config/db');
 
 let columnsReady = false;
 async function ensureViewPinColumns() {
-  if (columnsReady) return;
-  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS tl_view_pin_hash TEXT`);
-  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS tl_view_pin_otp_hash TEXT`);
-  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS tl_view_pin_otp_expires_at TIMESTAMPTZ`);
-  await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS tl_view_pin_change_until TIMESTAMPTZ`);
-  columnsReady = true;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 function readTlViewPin(req) {

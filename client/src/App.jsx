@@ -7,6 +7,7 @@ import AppShell from './layouts/AppShell';
 import SignIn from './pages/SignIn';
 import DashboardHome from './pages/DashboardHome';
 import SuccessPopup from './components/SuccessPopup';
+import PwaUpdateBanner from './components/PwaUpdateBanner';
 import { LEAVE_FEATURE_ENABLED } from './utils/permissions';
 import './App.css';
 
@@ -50,6 +51,7 @@ function App() {
   return (
     <BrowserRouter>
       <SuccessPopup />
+      <PwaUpdateBanner />
       <InactivityGuard>
         <Suspense fallback={<RouteFallback />}>
           <Routes>

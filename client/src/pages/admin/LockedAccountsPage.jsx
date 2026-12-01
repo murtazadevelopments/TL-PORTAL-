@@ -7,6 +7,8 @@ import { canAccessAdmin, hasPermission } from '../../utils/permissions';
 import { matchesTeamFilter } from '../../utils/teamNames';
 import { useFlashSuccess } from '../../utils/successPopup';
 import './AdminDashboard.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 function fullName(row) {
   return row?.name || '—';
@@ -75,7 +77,7 @@ export default function LockedAccountsPage() {
         setPermissions(perms);
       } catch {
         if (!active) return;
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
       } finally {
         if (active) setChecking(false);

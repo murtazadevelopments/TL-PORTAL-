@@ -4,24 +4,10 @@ let ensured = false;
 let ensurePromise = null;
 
 async function ensureAttendanceReviewEmailColumn() {
-  if (ensured) return;
-  if (!ensurePromise) {
-    ensurePromise = pool
-      .query(
-        `
-          ALTER TABLE users
-            ADD COLUMN IF NOT EXISTS attendance_review_email_at TIMESTAMPTZ
-        `
-      )
-      .then(() => {
-        ensured = true;
-      })
-      .catch((err) => {
-        ensurePromise = null;
-        throw err;
-      });
-  }
-  await ensurePromise;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 /** Disabled: "Your attendance was reviewed" emails are not sent to anyone. */

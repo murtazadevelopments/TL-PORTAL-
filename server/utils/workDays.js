@@ -75,30 +75,10 @@ function workDaysSummary(days) {
 }
 
 async function ensureWorkDaysColumn() {
-  if (ensured) return;
-  if (!ensurePromise) {
-    ensurePromise = (async () => {
-      await pool.query(
-        `ALTER TABLE users
-           ADD COLUMN IF NOT EXISTS work_days JSONB NOT NULL DEFAULT '{"mon":true,"tue":true,"wed":true,"thu":true,"fri":true,"sat":true,"sun":true}'::jsonb`
-      );
-      await pool.query(
-        `ALTER TABLE users
-           ADD COLUMN IF NOT EXISTS six_day_week BOOLEAN NOT NULL DEFAULT false`
-      );
-      await pool.query(
-        `UPDATE users
-            SET work_days = jsonb_set(COALESCE(work_days, '{}'::jsonb), '{sun}', 'false'::jsonb)
-          WHERE six_day_week = true
-            AND COALESCE(work_days->>'sun', 'true') <> 'false'`
-      );
-      ensured = true;
-    })().catch((err) => {
-      ensurePromise = null;
-      throw err;
-    });
-  }
-  await ensurePromise;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 async function setUserWorkDays(userId, rawDays) {

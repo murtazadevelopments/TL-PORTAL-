@@ -6,6 +6,8 @@ import TeamFilterSelect from '../../components/TeamFilterSelect';
 import { canAccessAdmin, canViewTeamAttendance } from '../../utils/permissions';
 import { matchesTeamFilter } from '../../utils/teamNames';
 import './AdminDashboard.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 function karachiParts(iso) {
   if (!iso) return { date: '—', time: '—' };
@@ -69,7 +71,7 @@ export default function AttendanceDashboard() {
         setChecking(false);
       } catch {
         if (!active) return;
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/', { replace: true });
       }
     }

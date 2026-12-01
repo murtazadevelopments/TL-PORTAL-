@@ -25,6 +25,8 @@ import {
   normalizeContactForSubmit,
 } from '../../utils/contactFormat';
 import '../../components/ProfileIncompleteLock.css';
+import { clearSignedIn } from '../../utils/session';
+
 
 const EMPLOYEE_EDIT_FIELDS = [
   'name',
@@ -122,7 +124,7 @@ export default function AccountProfile() {
       } catch (err) {
         if (!active) return;
         if (err.response?.status === 401) {
-          localStorage.removeItem('token');
+          clearSignedIn();
           navigate('/');
           return;
         }
@@ -223,7 +225,7 @@ export default function AccountProfile() {
       }
     } catch (err) {
       if (err.response?.status === 401) {
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/');
         return;
       }
@@ -256,7 +258,7 @@ export default function AccountProfile() {
       }
     } catch (err) {
       if (err.response?.status === 401) {
-        localStorage.removeItem('token');
+        clearSignedIn();
         navigate('/');
         return;
       }

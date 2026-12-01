@@ -6,6 +6,8 @@ import Navbar from '../components/Navbar';
 import PasswordInput from '../components/PasswordInput';
 import InstallAppButton from '../components/InstallAppButton';
 import logo from '../assets/logo.webp';
+import { markSignedIn } from '../utils/session';
+
 
 function supportsWebAuthn() {
   return (
@@ -89,7 +91,7 @@ function SignIn() {
         password: form.password,
         deviceHints,
       });
-      localStorage.setItem('token', data.token);
+      markSignedIn();
       const { ensurePushSubscription } = await import('../utils/pushNotifications');
       // Login: one ensure; locks + 6h sync + 10m fail/resub guards prevent thrash.
       ensurePushSubscription({ silent: true, throttle: false });
@@ -135,7 +137,7 @@ function SignIn() {
         response: assertion,
         deviceHints,
       });
-      localStorage.setItem('token', data.token);
+      markSignedIn();
       const { ensurePushSubscription } = await import('../utils/pushNotifications');
       ensurePushSubscription({ silent: true, throttle: false });
       navigate('/dashboard');

@@ -4,22 +4,10 @@ let ensured = false;
 let ensurePromise = null;
 
 async function ensureAutoReminderColumn() {
-  if (ensured) return;
-  if (!ensurePromise) {
-    ensurePromise = pool
-      .query(
-        `ALTER TABLE users
-           ADD COLUMN IF NOT EXISTS auto_reminder BOOLEAN NOT NULL DEFAULT true`
-      )
-      .then(() => {
-        ensured = true;
-      })
-      .catch((err) => {
-        ensurePromise = null;
-        throw err;
-      });
-  }
-  await ensurePromise;
+  
+  /* runtime DDL disabled — use server/migrations + npm run migrate */
+  return;
+
 }
 
 /** Default on so existing remote staff keep random check-in emails. */

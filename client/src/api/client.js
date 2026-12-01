@@ -1,6 +1,7 @@
 import axios from 'axios';
 import { sanitizePublicError, sanitizePublicPayload, attachNetworkErrorMessage } from '../utils/sanitizePublicError';
 import { showSuccess } from '../utils/successPopup';
+import { clearSignedIn } from '../utils/session';
 
 /**
  * Backend origin (no trailing slash). App paths are always `/api/...`.
@@ -29,10 +30,8 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
+  // Cookie session + CSRF custom header (required on state-changing requests when signed in).
+  config.headers['X-Requested-With'] = 'XMLHttpRequest';
   // Ensure request path starts with a single leading slash when joining baseURL
   if (typeof config.url === 'string' && config.url.length > 0 && !config.url.startsWith('http')) {
     config.url = `/${config.url.replace(/^\/+/, '')}`;
@@ -45,6 +44,8 @@ const SESSION_ENDED_CODES = new Set([
   'ACCOUNT_DEACTIVATED',
   'ACCOUNT_LOCKED',
   'ACCOUNT_RESIGNED',
+  'SESSION_REVOKED',
+  'SESSION_REQUIRED',
 ]);
 
 const STAY_SIGNED_IN_CODES = new Set([
@@ -62,7 +63,7 @@ const STAY_SIGNED_IN_CODES = new Set([
 ]);
 
 const SUCCESS_SKIP =
-  /\/api\/auth\/(login|signin)|\/api\/users\/me$|unread-count|\/api\/push\//;
+  /\/api\/auth\/(login|signin|logout)|\/api\/users\/me$|unread-count|\/api\/push\//;
 
 function maybeShowSuccessPopup(response) {
   const method = String(response.config?.method || '').toLowerCase();
@@ -104,7 +105,7 @@ api.interceptors.response.use(
       !STAY_SIGNED_IN_CODES.has(code) &&
       (status === 401 || (status === 403 && SESSION_ENDED_CODES.has(code)))
     ) {
-      localStorage.removeItem('token');
+      clearSignedIn();
       if (typeof window !== 'undefined' && window.location.pathname !== '/') {
         window.location.assign('/');
       }

@@ -471,6 +471,8 @@ const SENSITIVE_KEYS = new Set([
   'bank_name',
   'account_title',
   'salary',
+  'cnic_number',
+  'address',
 ]);
 
 function summarizeChanges(before, after, keys) {
