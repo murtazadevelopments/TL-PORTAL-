@@ -132,6 +132,20 @@ export function canUsePettyCash(role, permissions) {
   return hasPermission(permissions, 'petty:cash', role);
 }
 
+/**
+ * Office maintenance (assignee view) — admins granted office:maintenance only.
+ * CEO/manager use the Administration overview instead.
+ */
+export function canUseOfficeMaintenance(role, permissions) {
+  if (isCeoOrManager(role)) return false;
+  return hasPermission(permissions, 'office:maintenance', role);
+}
+
+/** CEO/manager: enroll employees and open every maintenance dashboard. */
+export function canOverseeOfficeMaintenance(role) {
+  return isCeoOrManager(role);
+}
+
 /** Hardware vendor ledger — CEO, managers, and admins assigned the permission. */
 export function canUseHardwareLedger(role, permissions) {
   if (isCeoOrManager(role)) return true;

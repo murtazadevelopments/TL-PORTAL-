@@ -1,1 +1,0 @@
-import{t as e}from"./jsx-runtime-B1vAuV-y.js";import{t}from"./AccountRecovery-CvKLVmRz.js";var n=e();function r(){return(0,n.jsx)(t,{mode:`password`})}export{r as default};

@@ -46,6 +46,9 @@ const PettyCashPage = lazy(() => import('./pages/petty-cash/PettyCashPage'));
 const PettyCashOverviewPage = lazy(() => import('./pages/petty-cash/PettyCashOverviewPage'));
 const HardwareLedgerPage = lazy(() => import('./pages/hardware-ledger/HardwareLedgerPage'));
 const HardwareVendorPage = lazy(() => import('./pages/hardware-ledger/HardwareVendorPage'));
+const OfficeMaintenancePage = lazy(() =>
+  import('./pages/office-maintenance/OfficeMaintenancePage')
+);
 
 function App() {
   return (
@@ -76,6 +79,12 @@ function App() {
               <Route path="/petty-cash" element={<PettyCashPage />} />
               <Route path="/hardware-ledger" element={<HardwareLedgerPage />} />
               <Route path="/hardware-ledger/:vendorId" element={<HardwareVendorPage />} />
+              <Route path="/office-maintenance" element={<OfficeMaintenancePage />} />
+              <Route
+                path="/office-maintenance/place/:placeId"
+                element={<OfficeMaintenancePage />}
+              />
+              <Route path="/office-maintenance/:userId" element={<OfficeMaintenancePage />} />
               <Route path="/my-target" element={<Navigate to="/account/my-target" replace />} />
               <Route path="/account" element={<AccountProfile />} />
               <Route path="/account/my-target" element={<SalesAgentDashboard />} />
@@ -111,6 +120,15 @@ function App() {
               <Route path="/admin/roles" element={<RolesPage />} />
               <Route path="/admin/petty-cash" element={<PettyCashOverviewPage />} />
               <Route path="/admin/petty-cash/:userId" element={<PettyCashOverviewPage />} />
+              <Route path="/admin/office-maintenance" element={<OfficeMaintenancePage />} />
+              <Route
+                path="/admin/office-maintenance/place/:placeId"
+                element={<OfficeMaintenancePage />}
+              />
+              <Route
+                path="/admin/office-maintenance/:userId"
+                element={<OfficeMaintenancePage />}
+              />
               <Route path="/admin/teams" element={<TeamsPage />} />
               <Route path="/admin/designations" element={<DesignationsPage />} />
               <Route path="/admin/branches" element={<BranchesPage />} />

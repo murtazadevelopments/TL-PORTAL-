@@ -264,6 +264,7 @@ try {
   app.use('/api/sales-targets', require('./routes/salesTargetsRoutes'));
   app.use('/api/petty-cash', require('./routes/pettyCashRoutes'));
   app.use('/api/hardware-ledger', require('./routes/hardwareLedgerRoutes'));
+  app.use('/api/office-maintenance', require('./routes/officeMaintenanceRoutes'));
   app.use('/api/messages', require('./routes/messagesRoutes'));
   app.use('/api/push', require('./routes/pushRoutes'));
   app.use('/api/leave-requests', require('./routes/leaveRequestsRoutes'));

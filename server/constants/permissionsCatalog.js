@@ -40,6 +40,12 @@ const PERMISSIONS_CATALOG = [
       'Hardware vendor ledger for assigned persons only. Add vendors; each vendor has its own records of total amounts and paid amounts with date/time, and shows Total, Paid and Pending amounts. Not visible to other admins without this permission. CEO and managers always have access.',
   },
   {
+    key: 'office:maintenance',
+    label: 'Office maintenance',
+    description:
+      'Assign from Assign Roles. That person can open Office Maintenance and log photo checks. CEO and managers also add places/items (each with its own daily or weekly check), see every assigned admin and place status on the overview, and open each dashboard.'
+  },
+  {
     key: 'staff:subordinate',
     label: 'Subordinate staff',
     description:

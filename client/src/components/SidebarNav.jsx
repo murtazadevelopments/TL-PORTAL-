@@ -13,7 +13,9 @@ import {
   canReviewLeaveRequests,
   canUsePettyCash,
   canOverseePettyCash,
+  canOverseeOfficeMaintenance,
   canUseHardwareLedger,
+  canUseOfficeMaintenance,
 } from '../utils/permissions';
 
 /**
@@ -91,6 +93,15 @@ export function buildSidebarGroups(
     });
   }
 
+  if (canUseOfficeMaintenance(role, permissions)) {
+    groups.push({
+      id: 'office-maintenance',
+      label: 'Office Maintenance',
+      plainLabel: true,
+      items: [{ to: '/office-maintenance', label: 'Office Maintenance' }],
+    });
+  }
+
   const accountItems = [
     { to: '/account', label: 'Profile', end: true },
     { to: '/account/documents', label: 'My Documents' },
@@ -162,6 +173,9 @@ export function buildSidebarGroups(
     }
     if (canOverseePettyCash(role)) {
       adminItems.push({ to: '/admin/petty-cash', label: 'Petty cash' });
+    }
+    if (canOverseeOfficeMaintenance(role)) {
+      adminItems.push({ to: '/admin/office-maintenance', label: 'Office maintenance' });
     }
     adminItems.push({ to: '/admin/teams', label: 'Manage Teams' });
     adminItems.push({ to: '/admin/designations', label: 'Manage Designations' });

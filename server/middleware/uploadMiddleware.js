@@ -294,6 +294,29 @@ function pettyCashReceiptUpload(req, res, next) {
   });
 }
 
+/** Office maintenance check photo: required image field "photo". */
+function officeMaintenancePhotoUpload(req, res, next) {
+  const contentType = String(req.headers['content-type'] || '');
+  if (!contentType.includes('multipart/form-data')) return next();
+
+  const photoUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: MAX_FILE_SIZE, files: 1 },
+    fileFilter(req, file, cb) {
+      const mime = String(file.mimetype || '').toLowerCase();
+      if (mime.startsWith('image/')) {
+        return cb(null, true);
+      }
+      return cb(new Error('Check photo must be an image.'));
+    },
+  });
+
+  photoUpload.single('photo')(req, res, (err) => {
+    if (!err) return next();
+    return sendUploadError(res, err, 'Photo must be 5MB or smaller.');
+  });
+}
+
 module.exports = {
   signupUpload,
   profilePictureUpload,
@@ -303,6 +326,7 @@ module.exports = {
   lowerStaffUpload,
   leavePrescriptionUpload,
   pettyCashReceiptUpload,
+  officeMaintenancePhotoUpload,
   extFromFile,
   bufferLooksLikePdf,
   MAX_CV_FILE_SIZE,
