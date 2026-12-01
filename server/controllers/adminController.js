@@ -387,12 +387,16 @@ async function listEmployees(req, res) {
       });
     }
 
-    // Pagination: ?page=&limit= (default 25, max 100). ?legacy=1 returns a full array.
+    // Pagination only when ?page= or ?limit= is sent (new SPA).
+    // Bare GET /api/admin/employees and ?legacy=1 stay a full array for older clients.
     // Search/filters: ?q=&department=&branch=&shift=&status=&sort=
     const legacy = String(req.query.legacy || '') === '1';
     const pageRaw = req.query.page;
     const limitRaw = req.query.limit;
-    const paged = !legacy;
+    const wantsPage =
+      pageRaw != null && String(pageRaw).trim() !== '' ||
+      limitRaw != null && String(limitRaw).trim() !== '';
+    const paged = !legacy && wantsPage;
     const page = Math.max(1, Number(pageRaw) || 1);
     const limit = Math.min(100, Math.max(1, Number(limitRaw) || 25));
     const offset = (page - 1) * limit;
