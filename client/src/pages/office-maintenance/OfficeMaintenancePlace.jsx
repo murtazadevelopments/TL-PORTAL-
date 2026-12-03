@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import api from '../../api/client';
+import { useAuthUser } from '../../context/AuthUserContext';
 import '../petty-cash/PettyCashDashboard.css';
 import './OfficeMaintenance.css';
+import { forceOmSecurityLogout } from './omSecurity';
 
 function formatDateTime(value) {
   if (!value) return '—';
@@ -15,46 +17,51 @@ function statusClass(status) {
   const s = String(status || '').toLowerCase();
   if (s === 'checked') return 'om-status om-status-ok';
   if (s === 'missed') return 'om-status om-status-missed';
+  if (s === 'upcoming') return 'om-status om-status-upcoming';
   return 'om-status';
 }
 
 export default function OfficeMaintenancePlace({
   placeId,
   backTo = '/office-maintenance',
+  personBack = null,
 }) {
+  const navigate = useNavigate();
+  const { logout } = useAuthUser();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [place, setPlace] = useState(null);
   const [checks, setChecks] = useState([]);
+  const [history, setHistory] = useState([]);
+  const [historyKind, setHistoryKind] = useState('daily');
+  const [historyMonth, setHistoryMonth] = useState('');
+  const [historyMonthLabel, setHistoryMonthLabel] = useState('');
+  const [historyMonthPrev, setHistoryMonthPrev] = useState('');
+  const [historyMonthNext, setHistoryMonthNext] = useState('');
   const [canManage, setCanManage] = useState(false);
   const [meta, setMeta] = useState({ today: '', week_start: '', week_end: '' });
-  const [notes, setNotes] = useState('');
-  const [photo, setPhoto] = useState(null);
-  const [saving, setSaving] = useState(false);
   const [savingMeta, setSavingMeta] = useState(false);
-  const captureId = useId();
-  const uploadId = useId();
-  const captureRef = useRef(null);
-  const uploadRef = useRef(null);
+  const [deleting, setDeleting] = useState(false);
 
-  function pickPhoto(file) {
-    setPhoto(file || null);
-    setError('');
-  }
-
-  function clearPhotoInputs() {
-    if (captureRef.current) captureRef.current.value = '';
-    if (uploadRef.current) uploadRef.current.value = '';
-  }
-
-  const load = useCallback(async () => {
+  const load = useCallback(async (monthOverride) => {
     setLoading(true);
     setError('');
     try {
-      const { data } = await api.get(`/api/office-maintenance/places/${placeId}`);
+      const params = {};
+      const month = monthOverride || historyMonth;
+      if (month) params.month = month;
+      const { data } = await api.get(`/api/office-maintenance/places/${placeId}`, {
+        params,
+      });
       setPlace(data.place || null);
       setChecks(Array.isArray(data.checks) ? data.checks : []);
+      setHistory(Array.isArray(data.history) ? data.history : []);
+      setHistoryKind(data.history_kind === 'weekly' ? 'weekly' : 'daily');
+      setHistoryMonth(data.history_month || '');
+      setHistoryMonthLabel(data.history_month_label || data.history_month || '');
+      setHistoryMonthPrev(data.history_month_prev || '');
+      setHistoryMonthNext(data.history_month_next || '');
       setCanManage(Boolean(data.can_manage));
       setMeta({
         today: data.today || '',
@@ -62,17 +69,22 @@ export default function OfficeMaintenancePlace({
         week_end: data.week_end || '',
       });
     } catch (err) {
+      if (err.response?.status === 403 || err.response?.status === 401) {
+        forceOmSecurityLogout({ logout });
+        return;
+      }
       setError(err.response?.data?.message || 'Failed to load place.');
       setPlace(null);
       setChecks([]);
+      setHistory([]);
     } finally {
       setLoading(false);
     }
-  }, [placeId]);
+  }, [placeId, historyMonth, logout]);
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [placeId]); // eslint-disable-line react-hooks/exhaustive-deps — month changes via nav buttons
 
   async function handleUpdate(patch) {
     if (!canManage || !place) return;
@@ -90,32 +102,31 @@ export default function OfficeMaintenancePlace({
     }
   }
 
-  async function handleLogCheck(e) {
-    e.preventDefault();
-    if (!photo) {
-      setError('Photo is required for a cleanliness check.');
+  async function handleDelete() {
+    if (!canManage || !place || deleting) return;
+    const label = place.name || 'this place';
+    if (
+      !window.confirm(
+        `Delete “${label}”? All check history and photos for it will be removed.`
+      )
+    ) {
       return;
     }
-    setSaving(true);
+    setDeleting(true);
     setError('');
     setSuccess('');
     try {
-      const body = new FormData();
-      body.append('photo', photo);
-      if (notes.trim()) body.append('notes', notes.trim());
-      const { data } = await api.post(
-        `/api/office-maintenance/places/${placeId}/checks`,
-        body
+      const { data } = await api.delete(`/api/office-maintenance/places/${placeId}`);
+      const ownerRef = data.owner_ref || place.owner_ref;
+      navigate(
+        ownerRef
+          ? `${backTo}/person/${encodeURIComponent(ownerRef)}`
+          : personBack || backTo,
+        { replace: true }
       );
-      setSuccess(data.message || 'Check saved.');
-      setNotes('');
-      setPhoto(null);
-      clearPhotoInputs();
-      await load();
     } catch (err) {
-      setError(err.response?.data?.message || 'Could not save check.');
-    } finally {
-      setSaving(false);
+      setError(err.response?.data?.message || 'Could not delete place.');
+      setDeleting(false);
     }
   }
 
@@ -134,18 +145,19 @@ export default function OfficeMaintenancePlace({
     }
   }
 
-  const personBack =
-    place?.owner_user_id != null
-      ? `${backTo}/${place.owner_user_id}`
-      : backTo;
+  const backHref =
+    personBack ||
+    (place?.owner_ref
+      ? `${backTo}/person/${encodeURIComponent(place.owner_ref)}`
+      : backTo);
 
   return (
     <div className="petty-page">
       <p className="petty-sub">
-        <Link to={personBack}>← Back to person dashboard</Link>
+        <Link to={backHref}>← Back to person dashboard</Link>
       </p>
       <h1>{place?.name || 'Place / item'}</h1>
-      <p className="petty-sub">Cleanliness check for this place or item</p>
+      <p className="petty-sub">Cleanliness history for this place or item</p>
 
       {error ? <p className="error">{error}</p> : null}
       {success ? <p className="om-success">{success}</p> : null}
@@ -179,9 +191,90 @@ export default function OfficeMaintenancePlace({
 
           <p className="petty-formula">
             {place.check_frequency === 'weekly'
-              ? `Weekly window ${meta.week_start || '—'} → ${meta.week_end || '—'}. No check this week = Missed.`
-              : `Daily check for ${meta.today || 'today'}. No check today = Missed.`}
+              ? `This week ${place.period_label || `${meta.week_start || '—'} → ${meta.week_end || '—'}`}. Photo check in the week = Checked; otherwise Missed.`
+              : `Today ${place.period_label || meta.today || '—'}. Photo check today = Checked; otherwise Missed.`}
           </p>
+
+          <section className="petty-table-section">
+            <div className="om-month-nav">
+              <h2 className="petty-section-title">
+                {historyKind === 'weekly' ? 'Monthly weekly status' : 'Monthly daily status'}
+              </h2>
+              <div className="om-month-nav-controls">
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={!historyMonthPrev || loading}
+                  onClick={() => load(historyMonthPrev)}
+                >
+                  ← Prev
+                </button>
+                <span className="om-month-label">
+                  {historyMonthLabel || historyMonth || '—'}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={
+                    !historyMonthNext ||
+                    loading ||
+                    (meta.today && historyMonthNext > String(meta.today).slice(0, 7))
+                  }
+                  onClick={() => load(historyMonthNext)}
+                >
+                  Next →
+                </button>
+              </div>
+            </div>
+            {history.length === 0 ? (
+              <p className="petty-empty">No status rows for this month.</p>
+            ) : (
+              <div className="petty-table-wrap">
+                <table className="petty-table">
+                  <thead>
+                    <tr>
+                      {historyKind === 'weekly' ? (
+                        <>
+                          <th>Week</th>
+                          <th>Check day</th>
+                        </>
+                      ) : (
+                        <th>Day</th>
+                      )}
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.map((row) => (
+                      <tr
+                        key={
+                          historyKind === 'weekly'
+                            ? row.week_start
+                            : row.day
+                        }
+                      >
+                        {historyKind === 'weekly' ? (
+                          <>
+                            <td>
+                              {row.week_start || '—'} → {row.week_end || '—'}
+                            </td>
+                            <td>{row.check_day || '—'}</td>
+                          </>
+                        ) : (
+                          <td>{row.day || '—'}</td>
+                        )}
+                        <td>
+                          <span className={statusClass(row.status)}>
+                            {row.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
 
           {canManage ? (
             <div className="om-freq-box">
@@ -191,7 +284,7 @@ export default function OfficeMaintenancePlace({
                   type="text"
                   defaultValue={place.name}
                   key={`name-${place.id}-${place.name}`}
-                  disabled={savingMeta}
+                  disabled={savingMeta || deleting}
                   onBlur={(e) => {
                     const next = e.target.value.trim();
                     if (next && next !== place.name) handleUpdate({ name: next });
@@ -202,83 +295,27 @@ export default function OfficeMaintenancePlace({
                 Frequency
                 <select
                   value={place.check_frequency || 'daily'}
-                  disabled={savingMeta}
+                  disabled={savingMeta || deleting}
                   onChange={(e) => handleUpdate({ check_frequency: e.target.value })}
                 >
                   <option value="daily">Daily check</option>
                   <option value="weekly">Weekly check</option>
                 </select>
               </label>
+              <div className="om-enroll-actions">
+                <button
+                  type="button"
+                  className="btn btn-ghost om-delete-btn"
+                  disabled={deleting || savingMeta}
+                  onClick={handleDelete}
+                >
+                  {deleting ? 'Deleting…' : 'Delete'}
+                </button>
+              </div>
             </div>
           ) : null}
 
-          <section className="petty-fund-section">
-            <h2 className="petty-section-title">Log cleanliness check</h2>
-            <form className="petty-form om-check-form" onSubmit={handleLogCheck}>
-              <div className="om-photo-field">
-                <span className="om-photo-label">Photo *</span>
-                <div className="om-photo-actions">
-                  <label htmlFor={captureId} className="btn btn-ghost om-photo-btn">
-                    Capture
-                  </label>
-                  <label htmlFor={uploadId} className="btn btn-ghost om-photo-btn">
-                    Upload
-                  </label>
-                  <input
-                    id={captureId}
-                    ref={captureRef}
-                    className="om-photo-input"
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={(e) => pickPhoto(e.target.files?.[0] || null)}
-                  />
-                  <input
-                    id={uploadId}
-                    ref={uploadRef}
-                    className="om-photo-input"
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => pickPhoto(e.target.files?.[0] || null)}
-                  />
-                </div>
-                <span className="om-photo-hint">
-                  {photo
-                    ? photo.name
-                    : 'On mobile: Capture opens the camera. Upload picks from gallery.'}
-                </span>
-                {photo ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost om-photo-clear"
-                    onClick={() => {
-                      setPhoto(null);
-                      clearPhotoInputs();
-                    }}
-                  >
-                    Clear photo
-                  </button>
-                ) : null}
-              </div>
-              <label>
-                Notes
-                <input
-                  type="text"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  maxLength={1000}
-                  placeholder="Optional"
-                />
-              </label>
-              <div className="petty-form-actions">
-                <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? 'Saving…' : 'Save check'}
-                </button>
-              </div>
-            </form>
-          </section>
-
-          <section className="petty-fund-section">
+          <section className="petty-table-section">
             <h2 className="petty-section-title">Check history</h2>
             {checks.length === 0 ? (
               <p className="petty-empty">No checks logged yet for this place.</p>

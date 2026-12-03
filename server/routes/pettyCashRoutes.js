@@ -13,6 +13,7 @@ const {
   getMyReceipt,
   exportMyLedger,
   listHolders,
+  resolveHolderRef,
   getHolderLedger,
   getHolderReceipt,
   exportHolderLedger,
@@ -32,6 +33,7 @@ router.put('/me/:id', pettyCashReceiptUpload, updateMyEntry);
 router.delete('/me/:id', deleteMyEntry);
 router.get('/me/:id/receipt', getMyReceipt);
 
+router.get('/resolve/holder/:holderRef', requireRole('ceo', 'manager'), resolveHolderRef);
 router.get('/holders', requireRole('ceo', 'manager'), listHolders);
 router.get('/holders/:userId/export', requireRole('ceo', 'manager'), exportHolderLedger);
 router.get('/holders/:userId', requireRole('ceo', 'manager'), getHolderLedger);

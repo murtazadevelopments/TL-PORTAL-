@@ -12,6 +12,12 @@ const {
   prepareFileBuffer,
 } = require('../services/localStorage');
 const { extFromFile } = require('../middleware/uploadMiddleware');
+const {
+  personRef,
+  placeRef,
+  verifyPersonRef,
+  verifyPlaceRef,
+} = require('../utils/omRefs');
 
 const OFFICE_MAINTENANCE_KEY = 'office:maintenance';
 const FREQUENCIES = new Set(['daily', 'weekly']);
@@ -69,40 +75,220 @@ function canManageEnrollment(role) {
   return isCeoOrManagerRole(role);
 }
 
+/** Normalize to YYYY-MM-DD; invalid → null. */
+function normalizeDayKey(raw) {
+  const day = String(raw || '').slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+}
+
+/** Add N calendar days to YYYY-MM-DD using UTC (matches weekStartMonday math). */
+function addDays(dayKey, delta) {
+  const key = normalizeDayKey(dayKey);
+  if (!key) return null;
+  const [y, m, d] = key.split('-').map((n) => Number(n));
+  const utc = new Date(Date.UTC(y, m - 1, d));
+  utc.setUTCDate(utc.getUTCDate() + Number(delta || 0));
+  return utc.toISOString().slice(0, 10);
+}
+
 /**
- * Status for current Karachi period.
- * - Checked: has a check in the current day (daily) or Mon–Sun week (weekly)
- * - Missed: period has ended with no check — for daily = before end of day we still show Due
- *           until a check exists; after "today" without check → Missed.
- *   For "today" with no check yet → Due (still time to check).
- *   For weekly: if week has started and no check yet → Due until Sunday ends conceptually;
- *   we treat no check in current week as Due during the week, Missed only when looking at
- *   past complete days... Plan says: daily with no check for today = Missed.
- *   So for daily: no check today → Missed (strict).
- *   Weekly: no check in current week → Missed (strict).
+ * Unique sorted set of photo-check days (YYYY-MM-DD).
+ * Days without a photo never count toward Checked.
  */
-function computePeriodStatus(frequency, checkDays, todayKey = karachiToday()) {
+function normalizePhotoCheckDays(checkDays) {
+  const set = new Set();
+  if (!Array.isArray(checkDays)) return set;
+  for (const raw of checkDays) {
+    const day = normalizeDayKey(raw);
+    if (day) set.add(day);
+  }
+  return set;
+}
+
+function periodLabel(frequency, asOf = karachiToday()) {
+  const todayKey = normalizeDayKey(asOf) || karachiToday();
+  if (frequency === 'weekly') {
+    const start = weekStartMonday(todayKey);
+    const end = weekEndSunday(todayKey);
+    return `${start} → ${end}`;
+  }
+  return todayKey;
+}
+
+/**
+ * Strict Karachi period status (photo checks only).
+ * - Daily: Checked iff asOf day has a photo check; else Missed.
+ * - Weekly: Checked iff any photo check falls in Mon–Sun week containing asOf; else Missed.
+ */
+function computePeriodStatus(frequency, checkDays, asOf = karachiToday()) {
   const freq = frequency === 'weekly' ? 'weekly' : 'daily';
-  const days = Array.isArray(checkDays) ? checkDays.map(String) : [];
+  const todayKey = normalizeDayKey(asOf) || karachiToday();
+  const days = normalizePhotoCheckDays(checkDays);
 
   if (freq === 'daily') {
-    if (days.includes(todayKey)) return 'Checked';
-    return 'Missed';
+    return days.has(todayKey) ? 'Checked' : 'Missed';
   }
 
   const start = weekStartMonday(todayKey);
   const end = weekEndSunday(todayKey);
-  const hit = days.some((day) => day >= start && day <= end);
-  if (hit) return 'Checked';
+  for (const day of days) {
+    if (day >= start && day <= end) return 'Checked';
+  }
   return 'Missed';
+}
+
+/** YYYY-MM from a day key or raw month string. */
+function normalizeMonthKey(raw, fallbackDay = karachiToday()) {
+  const s = String(raw || '').trim();
+  if (/^\d{4}-\d{2}$/.test(s)) return s;
+  const day = normalizeDayKey(s) || normalizeDayKey(fallbackDay) || karachiToday();
+  return day.slice(0, 7);
+}
+
+function monthStartDay(monthKey) {
+  const key = normalizeMonthKey(monthKey);
+  return `${key}-01`;
+}
+
+function monthEndDay(monthKey) {
+  const key = normalizeMonthKey(monthKey);
+  const [y, m] = key.split('-').map((n) => Number(n));
+  const utc = new Date(Date.UTC(y, m, 0)); // last day of month
+  return utc.toISOString().slice(0, 10);
+}
+
+function shiftMonth(monthKey, delta) {
+  const key = normalizeMonthKey(monthKey);
+  const [y, m] = key.split('-').map((n) => Number(n));
+  const utc = new Date(Date.UTC(y, m - 1 + Number(delta || 0), 1));
+  const yy = utc.getUTCFullYear();
+  const mm = String(utc.getUTCMonth() + 1).padStart(2, '0');
+  return `${yy}-${mm}`;
+}
+
+function monthLabel(monthKey) {
+  const start = monthStartDay(monthKey);
+  const [y, m, d] = start.split('-').map((n) => Number(n));
+  const utc = new Date(Date.UTC(y, m - 1, d));
+  return utc.toLocaleString('en-GB', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** Last N calendar days inclusive of `toDay` (default today). */
+function buildDailyHistory(checkDays, dayCount = 30, toDay = karachiToday()) {
+  const days = normalizePhotoCheckDays(checkDays);
+  const end = normalizeDayKey(toDay) || karachiToday();
+  const count = Math.max(1, Math.min(Number(dayCount) || 30, 90));
+  const out = [];
+  for (let i = count - 1; i >= 0; i -= 1) {
+    const day = addDays(end, -i);
+    out.push({
+      day,
+      status: days.has(day) ? 'Checked' : 'Missed',
+      has_photo: days.has(day),
+    });
+  }
+  return out;
+}
+
+/** Every calendar day in YYYY-MM (Karachi month bounds via UTC date keys). */
+function buildMonthDailyHistory(checkDays, monthKey, asOf = karachiToday()) {
+  const days = normalizePhotoCheckDays(checkDays);
+  const month = normalizeMonthKey(monthKey, asOf);
+  const start = monthStartDay(month);
+  const end = monthEndDay(month);
+  const today = normalizeDayKey(asOf) || karachiToday();
+  const out = [];
+  for (let day = start; day <= end; day = addDays(day, 1)) {
+    // Future days in the current month: not yet due
+    if (day > today) {
+      out.push({ day, status: 'Upcoming', has_photo: false });
+      continue;
+    }
+    out.push({
+      day,
+      status: days.has(day) ? 'Checked' : 'Missed',
+      has_photo: days.has(day),
+    });
+  }
+  return out;
+}
+
+/** Last N Mon–Sun weeks inclusive of the week containing `asOf`. */
+function buildWeeklyHistory(checkDays, weekCount = 12, asOf = karachiToday()) {
+  const days = normalizePhotoCheckDays(checkDays);
+  const todayKey = normalizeDayKey(asOf) || karachiToday();
+  const count = Math.max(1, Math.min(Number(weekCount) || 12, 52));
+  const thisStart = weekStartMonday(todayKey);
+  const out = [];
+  for (let i = count - 1; i >= 0; i -= 1) {
+    const start = addDays(thisStart, -7 * i);
+    const end = weekEndSunday(start);
+    let checkDay = null;
+    for (const day of days) {
+      if (day >= start && day <= end) {
+        checkDay = day;
+        break;
+      }
+    }
+    out.push({
+      week_start: start,
+      week_end: end,
+      status: checkDay ? 'Checked' : 'Missed',
+      check_day: checkDay,
+      has_photo: Boolean(checkDay),
+    });
+  }
+  return out;
+}
+
+/** Weeks that overlap YYYY-MM (Mon–Sun windows intersecting the month). */
+function buildMonthWeeklyHistory(checkDays, monthKey, asOf = karachiToday()) {
+  const days = normalizePhotoCheckDays(checkDays);
+  const month = normalizeMonthKey(monthKey, asOf);
+  const monthStart = monthStartDay(month);
+  const monthEnd = monthEndDay(month);
+  const today = normalizeDayKey(asOf) || karachiToday();
+  const out = [];
+  let start = weekStartMonday(monthStart);
+  while (start <= monthEnd) {
+    const end = weekEndSunday(start);
+    if (end >= monthStart) {
+      let checkDay = null;
+      for (const day of days) {
+        if (day >= start && day <= end) {
+          checkDay = day;
+          break;
+        }
+      }
+      let status;
+      if (start > today) status = 'Upcoming';
+      else if (checkDay) status = 'Checked';
+      else status = 'Missed';
+      out.push({
+        week_start: start,
+        week_end: end,
+        status,
+        check_day: checkDay,
+        has_photo: Boolean(checkDay),
+      });
+    }
+    start = addDays(start, 7);
+  }
+  return out;
 }
 
 function mapAssigneeRow(row, checkDays = []) {
   const frequency = row.check_frequency === 'weekly' ? 'weekly' : 'daily';
   const status = computePeriodStatus(frequency, checkDays);
+  const userId = Number(row.user_id);
   return {
-    id: Number(row.user_id),
-    user_id: Number(row.user_id),
+    id: userId,
+    user_id: userId,
+    ref: personRef(userId),
     name: row.name || row.username || 'Unnamed',
     username: row.username || null,
     employee_id: row.employee_id || null,
@@ -159,13 +345,16 @@ async function loadCheckDaysForAssignees(userIds) {
       FROM office_maintenance_checks
       WHERE assignee_user_id = ANY($1::int[])
         AND check_day >= $2::date
+        AND photo_path IS NOT NULL
+        AND BTRIM(photo_path) <> ''
     `,
     [userIds, weekStart]
   );
   for (const row of rows) {
     const id = Number(row.assignee_user_id);
     const list = map.get(id) || [];
-    list.push(String(row.check_day).slice(0, 10));
+    const day = normalizeDayKey(row.check_day);
+    if (day) list.push(day);
     map.set(id, list);
   }
   return map;
@@ -186,10 +375,72 @@ async function getAccess(req, res) {
       today: karachiToday(),
       week_start: weekStartMonday(karachiToday()),
       week_end: weekEndSunday(karachiToday()),
+      self_ref: personRef(req.user.id),
     });
   } catch (err) {
     console.error('officeMaintenance getAccess error:', err);
     return res.status(500).json({ message: 'Failed to check access.' });
+  }
+}
+
+async function resolvePersonRef(req, res) {
+  try {
+    const role = normalizeRole(req.user?.role);
+    if (!(await userCanAccessFeature(req.user.id, role))) {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
+    const userId = verifyPersonRef(req.params.personRef);
+    if (!userId) {
+      return res.status(400).json({ message: 'Invalid person link.' });
+    }
+    if (!canManageEnrollment(role) && Number(req.user.id) !== Number(userId)) {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
+    if (!(await userHasOfficeMaintenanceRole(userId)) && !canManageEnrollment(role)) {
+      return res.status(404).json({ message: 'Person not found.' });
+    }
+    return res.json({ user_id: userId, ref: personRef(userId) });
+  } catch (err) {
+    console.error('officeMaintenance resolvePersonRef error:', err);
+    return res.status(500).json({ message: 'Failed to resolve person link.' });
+  }
+}
+
+async function resolvePlaceRef(req, res) {
+  try {
+    const role = normalizeRole(req.user?.role);
+    if (!(await userCanAccessFeature(req.user.id, role))) {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
+    const placeId = verifyPlaceRef(req.params.placeRef);
+    if (!placeId) {
+      return res.status(400).json({ message: 'Invalid place link.' });
+    }
+    const { rows } = await pool.query(
+      `
+        SELECT id, owner_user_id, is_active
+        FROM office_maintenance_places
+        WHERE id = $1
+        LIMIT 1
+      `,
+      [placeId]
+    );
+    if (!rows[0]) {
+      return res.status(404).json({ message: 'Place not found.' });
+    }
+    const ownerId = Number(rows[0].owner_user_id);
+    if (!(await assertCanViewOwnerPlaces(req, ownerId))) {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
+    return res.json({
+      place_id: placeId,
+      owner_user_id: ownerId,
+      ref: placeRef(placeId),
+      owner_ref: personRef(ownerId),
+    });
+  } catch (err) {
+    console.error('officeMaintenance resolvePlaceRef error:', err);
+    return res.status(500).json({ message: 'Failed to resolve place link.' });
   }
 }
 
@@ -611,6 +862,9 @@ async function getCheckPhoto(req, res) {
     if (!userId || !checkId) {
       return res.status(400).json({ message: 'Invalid request.' });
     }
+    if (!(await assertCanViewOwnerPlaces(req, userId))) {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
 
     const { rows } = await pool.query(
       `
@@ -646,14 +900,21 @@ async function getCheckPhoto(req, res) {
 
 function mapPlaceRow(row, checkDays = []) {
   const frequency = row.check_frequency === 'weekly' ? 'weekly' : 'daily';
-  const status = computePeriodStatus(frequency, checkDays);
+  const today = karachiToday();
+  const status = computePeriodStatus(frequency, checkDays, today);
+  const id = Number(row.id);
+  const ownerUserId =
+    row.owner_user_id != null ? Number(row.owner_user_id) : null;
   return {
-    id: Number(row.id),
-    owner_user_id: row.owner_user_id != null ? Number(row.owner_user_id) : null,
+    id,
+    ref: placeRef(id),
+    owner_user_id: ownerUserId,
+    owner_ref: ownerUserId != null ? personRef(ownerUserId) : null,
     name: String(row.name || '').trim() || 'Untitled',
     check_frequency: frequency,
     is_active: row.is_active !== false,
     status,
+    period_label: periodLabel(frequency, today),
     last_check_at: row.last_check_at || null,
     last_check_day: row.last_check_day || null,
     check_count: Number(row.check_count) || 0,
@@ -681,24 +942,32 @@ function mapPlaceCheckRow(row) {
   };
 }
 
-async function loadCheckDaysForPlaces(placeIds) {
+/**
+ * Load photo-check days for places.
+ * @param {number[]} placeIds
+ * @param {{ sinceDay?: string }} [opts] — default: start of current Karachi week
+ */
+async function loadCheckDaysForPlaces(placeIds, opts = {}) {
   const map = new Map();
   if (!placeIds.length) return map;
-  const today = karachiToday();
-  const weekStart = weekStartMonday(today);
+  const sinceDay =
+    normalizeDayKey(opts.sinceDay) || weekStartMonday(karachiToday());
   const { rows } = await pool.query(
     `
       SELECT place_id, check_day::text AS check_day
       FROM office_maintenance_place_checks
       WHERE place_id = ANY($1::bigint[])
         AND check_day >= $2::date
+        AND photo_path IS NOT NULL
+        AND BTRIM(photo_path) <> ''
     `,
-    [placeIds, weekStart]
+    [placeIds, sinceDay]
   );
   for (const row of rows) {
     const id = Number(row.place_id);
     const list = map.get(id) || [];
-    list.push(String(row.check_day).slice(0, 10));
+    const day = normalizeDayKey(row.check_day);
+    if (day) list.push(day);
     map.set(id, list);
   }
   return map;
@@ -741,6 +1010,7 @@ async function listPlaces(req, res) {
     }
 
     const includeInactive = String(req.query.inactive || '') === '1';
+    const freqFilter = parseFrequency(req.query.frequency);
     const { rows } = await pool.query(
       `
         SELECT
@@ -755,6 +1025,8 @@ async function listPlaces(req, res) {
             SELECT c.checked_at
             FROM office_maintenance_place_checks c
             WHERE c.place_id = p.id
+              AND c.photo_path IS NOT NULL
+              AND BTRIM(c.photo_path) <> ''
             ORDER BY c.check_day DESC, c.id DESC
             LIMIT 1
           ) AS last_check_at,
@@ -762,6 +1034,8 @@ async function listPlaces(req, res) {
             SELECT c.check_day
             FROM office_maintenance_place_checks c
             WHERE c.place_id = p.id
+              AND c.photo_path IS NOT NULL
+              AND BTRIM(c.photo_path) <> ''
             ORDER BY c.check_day DESC, c.id DESC
             LIMIT 1
           ) AS last_check_day,
@@ -769,13 +1043,16 @@ async function listPlaces(req, res) {
             SELECT COUNT(*)::int
             FROM office_maintenance_place_checks c
             WHERE c.place_id = p.id
+              AND c.photo_path IS NOT NULL
+              AND BTRIM(c.photo_path) <> ''
           ) AS check_count
         FROM office_maintenance_places p
         WHERE p.owner_user_id = $1
           AND ($2::boolean OR p.is_active = TRUE)
+          AND ($3::text IS NULL OR p.check_frequency = $3::text)
         ORDER BY LOWER(p.name) ASC, p.id ASC
       `,
-      [ownerUserId, includeInactive]
+      [ownerUserId, includeInactive, freqFilter]
     );
 
     const ids = rows.map((r) => Number(r.id));
@@ -784,13 +1061,15 @@ async function listPlaces(req, res) {
       mapPlaceRow(row, dayMap.get(Number(row.id)) || [])
     );
 
+    const today = karachiToday();
     return res.json({
       places,
       owner_user_id: ownerUserId,
-      today: karachiToday(),
-      week_start: weekStartMonday(karachiToday()),
-      week_end: weekEndSunday(karachiToday()),
+      today,
+      week_start: weekStartMonday(today),
+      week_end: weekEndSunday(today),
       can_manage: canManageEnrollment(role),
+      frequency_filter: freqFilter,
     });
   } catch (err) {
     console.error('officeMaintenance listPlaces error:', err);
@@ -915,6 +1194,81 @@ async function updatePlace(req, res) {
   }
 }
 
+async function deletePlace(req, res) {
+  try {
+    const role = normalizeRole(req.user?.role);
+    if (!canManageEnrollment(role)) {
+      return res.status(403).json({
+        message: 'Only the CEO or a manager can delete places.',
+      });
+    }
+
+    const placeId = parseUserId(req.params.placeId);
+    if (!placeId) {
+      return res.status(400).json({ message: 'Invalid place.' });
+    }
+
+    const { rows: placeRows } = await pool.query(
+      `
+        SELECT id, owner_user_id, name
+        FROM office_maintenance_places
+        WHERE id = $1
+        LIMIT 1
+      `,
+      [placeId]
+    );
+    if (!placeRows[0]) {
+      return res.status(404).json({ message: 'Place not found.' });
+    }
+
+    const { rows: photoRows } = await pool.query(
+      `
+        SELECT photo_path
+        FROM office_maintenance_place_checks
+        WHERE place_id = $1
+          AND photo_path IS NOT NULL
+      `,
+      [placeId]
+    );
+
+    await pool.query(`DELETE FROM office_maintenance_places WHERE id = $1`, [
+      placeId,
+    ]);
+
+    for (const row of photoRows) {
+      try {
+        const abs = absoluteFromRelative(row.photo_path);
+        await fsp.unlink(abs);
+      } catch {
+        /* best-effort cleanup */
+      }
+    }
+    try {
+      const dir = absoluteFromRelative(
+        path.posix.join('office-maintenance', 'places', String(placeId))
+      );
+      await fsp.rm(dir, { recursive: true, force: true });
+    } catch {
+      /* best-effort cleanup */
+    }
+
+    const ownerUserId =
+      placeRows[0].owner_user_id != null
+        ? Number(placeRows[0].owner_user_id)
+        : null;
+    return res.json({
+      deleted: true,
+      id: placeId,
+      owner_user_id: ownerUserId,
+      owner_ref: ownerUserId != null ? personRef(ownerUserId) : null,
+      message: `Deleted “${placeRows[0].name || 'place'}”.`,
+    });
+  } catch (err) {
+    console.error('officeMaintenance deletePlace error:', err);
+    return res.status(500).json({ message: 'Failed to delete place.' });
+  }
+}
+
 async function getPlaceDashboard(req, res) {
   try {
     const role = normalizeRole(req.user?.role);
@@ -945,6 +1299,12 @@ async function getPlaceDashboard(req, res) {
       return res.status(403).json({ message: 'Access denied.' });
     }
 
+    const frequency =
+      placeRows[0].check_frequency === 'weekly' ? 'weekly' : 'daily';
+    const today = karachiToday();
+    const month = normalizeMonthKey(req.query.month, today);
+    const historySince = weekStartMonday(monthStartDay(month));
+
     const { rows: checkRows } = await pool.query(
       `
         SELECT
@@ -960,29 +1320,44 @@ async function getPlaceDashboard(req, res) {
         LEFT JOIN users checker ON checker.id = c.checked_by
         WHERE c.place_id = $1
         ORDER BY c.check_day DESC, c.id DESC
-        LIMIT 90
+        LIMIT 120
       `,
       [placeId]
     );
 
-    const dayMap = await loadCheckDaysForPlaces([placeId]);
+    const dayMap = await loadCheckDaysForPlaces([placeId], {
+      sinceDay: historySince,
+    });
+    const photoDays = dayMap.get(placeId) || [];
     const checks = checkRows.map(mapPlaceCheckRow);
+    const photoChecks = checks.filter((c) => c.has_photo);
     const place = mapPlaceRow(
       {
         ...placeRows[0],
-        last_check_at: checks[0]?.checked_at || null,
-        last_check_day: checks[0]?.check_day || null,
-        check_count: checks.length,
+        last_check_at: photoChecks[0]?.checked_at || null,
+        last_check_day: photoChecks[0]?.check_day || null,
+        check_count: photoChecks.length,
       },
-      dayMap.get(placeId) || []
+      photoDays
     );
+
+    const history =
+      frequency === 'weekly'
+        ? buildMonthWeeklyHistory(photoDays, month, today)
+        : buildMonthDailyHistory(photoDays, month, today);
 
     return res.json({
       place,
-      checks,
-      today: karachiToday(),
-      week_start: weekStartMonday(karachiToday()),
-      week_end: weekEndSunday(karachiToday()),
+      checks: photoChecks,
+      history,
+      history_kind: frequency === 'weekly' ? 'weekly' : 'daily',
+      history_month: month,
+      history_month_label: monthLabel(month),
+      history_month_prev: shiftMonth(month, -1),
+      history_month_next: shiftMonth(month, 1),
+      today,
+      week_start: weekStartMonday(today),
+      week_end: weekEndSunday(today),
       can_manage: canManageEnrollment(role),
       can_log_check: true,
     });
@@ -1131,6 +1506,8 @@ async function getPlaceCheckPhoto(req, res) {
 
 module.exports = {
   getAccess,
+  resolvePersonRef,
+  resolvePlaceRef,
   listAssignees,
   updateAssignee,
   getAssigneeDashboard,
@@ -1139,10 +1516,20 @@ module.exports = {
   listPlaces,
   createPlace,
   updatePlace,
+  deletePlace,
   getPlaceDashboard,
   createPlaceCheck,
   getPlaceCheckPhoto,
   computePeriodStatus,
+  periodLabel,
+  buildDailyHistory,
+  buildWeeklyHistory,
+  buildMonthDailyHistory,
+  buildMonthWeeklyHistory,
+  normalizeMonthKey,
+  shiftMonth,
+  monthLabel,
+  addDays,
   weekStartMonday,
   weekEndSunday,
   karachiToday,

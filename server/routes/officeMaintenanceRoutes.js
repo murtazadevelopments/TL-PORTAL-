@@ -39,6 +39,8 @@ router.use(authMiddleware);
 router.use(requireOfficeMaintenance);
 
 router.get('/access', ctrl.getAccess);
+router.get('/resolve/person/:personRef', ctrl.resolvePersonRef);
+router.get('/resolve/place/:placeRef', ctrl.resolvePlaceRef);
 router.get('/assignees', ctrl.listAssignees);
 router.patch('/assignees/:userId', ctrl.updateAssignee);
 router.get('/assignees/:userId', ctrl.getAssigneeDashboard);
@@ -52,6 +54,7 @@ router.get('/assignees/:userId/places', ctrl.listPlaces);
 router.post('/assignees/:userId/places', ctrl.createPlace);
 
 router.patch('/places/:placeId', ctrl.updatePlace);
+router.delete('/places/:placeId', ctrl.deletePlace);
 router.get('/places/:placeId', ctrl.getPlaceDashboard);
 router.post(
   '/places/:placeId/checks',

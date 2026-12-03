@@ -20,6 +20,7 @@ const {
   buildPettyCashExcelXml,
   buildPettyCashPdf,
 } = require('../utils/pettyCashExportFiles');
+const { holderRef, verifyHolderRef } = require('../utils/pcRefs');
 
 const PETTY_CASH_KEY = 'petty:cash';
 
@@ -909,8 +910,10 @@ async function listHolders(req, res) {
       const total = Math.round((Number(row.total_amount) || 0) * 100) / 100;
       const used = Math.round((Number(row.used_amount) || 0) * 100) / 100;
       const pending = Math.round((total - used) * 100) / 100;
+      const id = Number(row.id);
       return {
-        id: Number(row.id),
+        id,
+        ref: holderRef(id),
         name: row.name || row.username || 'Unnamed',
         username: row.username,
         employee_id: row.employee_id,
@@ -928,6 +931,41 @@ async function listHolders(req, res) {
   } catch (err) {
     console.error('listHolders error:', err);
     return res.status(500).json({ message: 'Failed to load petty cash assignees.' });
+  }
+}
+
+async function resolveHolderRef(req, res) {
+  try {
+    await ensurePettyCashSchema();
+    if (!(await assertOverseer(req, res))) return;
+
+    const userId = verifyHolderRef(req.params.holderRef);
+    if (!userId) {
+      return res.status(400).json({ message: 'Invalid petty cash link.' });
+    }
+
+    const { rows: permRows } = await pool.query(
+      `
+        SELECT 1
+        FROM admin_permissions
+        WHERE user_id = $1 AND permission_key = $2
+        LIMIT 1
+      `,
+      [userId, PETTY_CASH_KEY]
+    );
+    if (!permRows[0]) {
+      return res.status(404).json({
+        message: 'This person is not assigned petty cash.',
+      });
+    }
+
+    return res.json({
+      user_id: userId,
+      ref: holderRef(userId),
+    });
+  } catch (err) {
+    console.error('resolveHolderRef error:', err);
+    return res.status(500).json({ message: 'Failed to resolve petty cash link.' });
   }
 }
 
@@ -1151,6 +1189,7 @@ module.exports = {
   getMyReceipt,
   exportMyLedger,
   listHolders,
+  resolveHolderRef,
   getHolderLedger,
   getHolderReceipt,
   exportHolderLedger,

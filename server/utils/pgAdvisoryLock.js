@@ -6,6 +6,7 @@ const JOB_LOCKS = {
   birthdayEmails: 7102401,
   loginLogsPrune: 7102402,
   attendanceMissed: 7102403,
+  officeMaintenanceReminders: 7102404,
 };
 
 let leaderClient = null;

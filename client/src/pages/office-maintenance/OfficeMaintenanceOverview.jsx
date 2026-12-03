@@ -71,12 +71,16 @@ export default function OfficeMaintenanceOverview({ basePath = '/office-maintena
                 : 'Your Office maintenance assignment is not active.'}
             </p>
           ) : (
-            <div className="petty-holders">
+              <div className="petty-holders">
               {assignees.map((row) => (
                 <Link
-                  key={row.id}
+                  key={row.ref || row.id}
                   className="petty-holder-card"
-                  to={`${basePath}/${row.id}`}
+                  to={
+                    row.ref
+                      ? `${basePath}/person/${encodeURIComponent(row.ref)}`
+                      : basePath
+                  }
                 >
                   <div>
                     <div className="petty-holder-name">{row.name}</div>

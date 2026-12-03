@@ -81,10 +81,17 @@ function App() {
               <Route path="/hardware-ledger/:vendorId" element={<HardwareVendorPage />} />
               <Route path="/office-maintenance" element={<OfficeMaintenancePage />} />
               <Route
-                path="/office-maintenance/place/:placeId"
+                path="/office-maintenance/item/:placeRef"
                 element={<OfficeMaintenancePage />}
               />
-              <Route path="/office-maintenance/:userId" element={<OfficeMaintenancePage />} />
+              <Route
+                path="/office-maintenance/person/:personRef"
+                element={<OfficeMaintenancePage />}
+              />
+              <Route
+                path="/office-maintenance/:legacyId"
+                element={<OfficeMaintenancePage />}
+              />
               <Route path="/my-target" element={<Navigate to="/account/my-target" replace />} />
               <Route path="/account" element={<AccountProfile />} />
               <Route path="/account/my-target" element={<SalesAgentDashboard />} />
@@ -119,14 +126,25 @@ function App() {
               <Route path="/admin/deactivated" element={<DeactivatedEmployeesPage />} />
               <Route path="/admin/roles" element={<RolesPage />} />
               <Route path="/admin/petty-cash" element={<PettyCashOverviewPage />} />
-              <Route path="/admin/petty-cash/:userId" element={<PettyCashOverviewPage />} />
+              <Route
+                path="/admin/petty-cash/person/:holderRef"
+                element={<PettyCashOverviewPage />}
+              />
+              <Route
+                path="/admin/petty-cash/:legacyId"
+                element={<PettyCashOverviewPage />}
+              />
               <Route path="/admin/office-maintenance" element={<OfficeMaintenancePage />} />
               <Route
-                path="/admin/office-maintenance/place/:placeId"
+                path="/admin/office-maintenance/item/:placeRef"
                 element={<OfficeMaintenancePage />}
               />
               <Route
-                path="/admin/office-maintenance/:userId"
+                path="/admin/office-maintenance/person/:personRef"
+                element={<OfficeMaintenancePage />}
+              />
+              <Route
+                path="/admin/office-maintenance/:legacyId"
                 element={<OfficeMaintenancePage />}
               />
               <Route path="/admin/teams" element={<TeamsPage />} />

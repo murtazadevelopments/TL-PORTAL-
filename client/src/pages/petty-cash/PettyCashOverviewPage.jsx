@@ -5,6 +5,11 @@ import { useAuthUser } from '../../context/AuthUserContext';
 import { canOverseePettyCash } from '../../utils/permissions';
 import PettyCashLedger from './PettyCashLedger';
 import './PettyCashDashboard.css';
+import {
+  forcePcSecurityLogout,
+  looksLikePcRef,
+  looksLikeRawPcId,
+} from './pcSecurity';
 
 function formatMoney(n) {
   const v = Number(n) || 0;
@@ -53,9 +58,13 @@ function HoldersList() {
         <div className="petty-holders">
           {holders.map((row) => (
             <Link
-              key={row.id}
+              key={row.ref || row.id}
               className="petty-holder-card"
-              to={`/admin/petty-cash/${row.id}`}
+              to={
+                row.ref
+                  ? `/admin/petty-cash/person/${encodeURIComponent(row.ref)}`
+                  : '/admin/petty-cash'
+              }
             >
               <div>
                 <div className="petty-holder-name">{row.name}</div>
@@ -76,9 +85,11 @@ function HoldersList() {
 
 export default function PettyCashOverviewPage() {
   const navigate = useNavigate();
-  const { userId } = useParams();
-  const { user, role, loading } = useAuthUser();
+  const { holderRef, legacyId } = useParams();
+  const { user, role, loading, logout } = useAuthUser();
   const [ready, setReady] = useState(false);
+  const [resolvedUserId, setResolvedUserId] = useState(null);
+  const [resolving, setResolving] = useState(false);
 
   useEffect(() => {
     if (loading) return;
@@ -90,20 +101,74 @@ export default function PettyCashOverviewPage() {
       navigate('/dashboard', { replace: true });
       return;
     }
+
+    if (looksLikeRawPcId(legacyId) || looksLikeRawPcId(holderRef)) {
+      forcePcSecurityLogout({ logout, navigate });
+      return;
+    }
+
     setReady(true);
-  }, [loading, user, role, navigate]);
+  }, [loading, user, role, navigate, legacyId, holderRef, logout]);
 
-  if (!ready) return null;
+  useEffect(() => {
+    if (!ready || !user) return;
+    let cancelled = false;
 
-  if (userId) {
+    async function resolveRef() {
+      if (!holderRef && !legacyId) {
+        setResolvedUserId(null);
+        return;
+      }
+
+      if (holderRef) {
+        if (!looksLikePcRef(holderRef)) {
+          forcePcSecurityLogout({ logout, navigate });
+          return;
+        }
+        setResolving(true);
+        try {
+          const { data } = await api.get(
+            `/api/petty-cash/resolve/holder/${encodeURIComponent(holderRef)}`
+          );
+          if (cancelled) return;
+          const userId = Number(data.user_id);
+          if (!userId) {
+            forcePcSecurityLogout({ logout, navigate });
+            return;
+          }
+          setResolvedUserId(userId);
+        } catch {
+          if (!cancelled) forcePcSecurityLogout({ logout, navigate });
+        } finally {
+          if (!cancelled) setResolving(false);
+        }
+        return;
+      }
+
+      if (legacyId) {
+        forcePcSecurityLogout({ logout, navigate });
+      }
+    }
+
+    resolveRef();
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, user, holderRef, legacyId, logout, navigate]);
+
+  if (!ready || resolving) return null;
+
+  if (holderRef && resolvedUserId) {
     return (
       <PettyCashLedger
         mode="holder"
-        holderUserId={userId}
+        holderUserId={resolvedUserId}
         backTo="/admin/petty-cash"
       />
     );
   }
+
+  if (holderRef || legacyId) return null;
 
   return <HoldersList />;
 }

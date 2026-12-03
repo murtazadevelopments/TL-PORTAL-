@@ -2,6 +2,7 @@ const cron = require('node-cron');
 const { runBirthdayEmails } = require('./birthdayEmails');
 const { runLoginLogsPrune } = require('./loginLogsPrune');
 const { runAttendanceMissed } = require('./attendanceMissed');
+const { runOfficeMaintenanceReminders } = require('./officeMaintenanceReminders');
 const { startNotificationOutboxWorker } = require('./notificationOutbox');
 const { startZktecoSync } = require('../scripts/sync');
 const { ensureQueryIndexes } = require('../utils/ensureQueryIndexes');
@@ -21,6 +22,11 @@ const runAttendanceMissedLocked = lockedJob(
   'attendance-missed',
   JOB_LOCKS.attendanceMissed,
   runAttendanceMissed
+);
+const runOfficeMaintenanceRemindersLocked = lockedJob(
+  'office-maintenance-reminders',
+  JOB_LOCKS.officeMaintenanceReminders,
+  runOfficeMaintenanceReminders
 );
 
 let jobsStarted = false;
@@ -118,6 +124,27 @@ function startScheduledJobs() {
     console.log(`[cron] Attendance missed scan scheduled: "${attendanceExpression}" (${tz})`);
   } else {
     console.error(`[cron] Invalid ATTENDANCE_MISSED_CRON expression: ${attendanceExpression}`);
+  }
+
+  const omRemindExpression =
+    process.env.OFFICE_MAINTENANCE_REMIND_CRON || '0 9 * * *';
+  if (cron.validate(omRemindExpression)) {
+    cron.schedule(
+      omRemindExpression,
+      () => {
+        runOfficeMaintenanceRemindersLocked().catch((err) => {
+          console.error('[om-reminders] failed:', err.message || err);
+        });
+      },
+      { timezone: tz }
+    );
+    console.log(
+      `[cron] Office maintenance reminders scheduled: "${omRemindExpression}" (${tz}) — daily every morning, weekly Mondays`
+    );
+  } else {
+    console.error(
+      `[cron] Invalid OFFICE_MAINTENANCE_REMIND_CRON expression: ${omRemindExpression}`
+    );
   }
 
   if (/^(1|true|yes)$/i.test(String(process.env.ZKTECO_SYNC_ENABLED || ''))) {

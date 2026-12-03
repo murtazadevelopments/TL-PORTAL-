@@ -196,6 +196,7 @@ export default function RolesPage() {
   const [error, setError] = useState('');
   const [assignOpen, setAssignOpen] = useState(false);
   const [assignInitial, setAssignInitial] = useState(null);
+  const [viewPermsRow, setViewPermsRow] = useState(null);
   const [banner, setBanner] = useState('');
 
   const loadHolders = useCallback(async () => {
@@ -319,7 +320,6 @@ export default function RolesPage() {
                   <th>Employee ID</th>
                   <th>Role</th>
                   <th>Branch</th>
-                  <th>Permissions</th>
                   <th />
                 </tr>
               </thead>
@@ -342,37 +342,25 @@ export default function RolesPage() {
                     </td>
                     <td>{row.branch || '—'}</td>
                     <td>
-                      {String(row.role || '').toLowerCase() === 'ceo' ? (
-                        <span className="muted">Full access (all permissions)</span>
-                      ) : String(row.role || '').toLowerCase() === 'manager' ? (
-                        <span className="muted">Full access except Sales Targets</span>
-                      ) : Array.isArray(row.permissions) && row.permissions.length > 0 ? (
-                        <div className="perm-chip-row">
-                          {row.permissions.map((key) => {
-                            const scope = row.scopes?.[key];
-                            const label = permissionChipLabel(key, scope);
-                            return (
-                              <span key={key} className="perm-chip" title={label}>
-                                {label}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <span className="muted">None</span>
-                      )}
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        onClick={() => {
-                          setAssignInitial(row);
-                          setAssignOpen(true);
-                        }}
-                      >
-                        Edit
-                      </button>
+                      <div className="row-actions">
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => setViewPermsRow(row)}
+                        >
+                          View permissions
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          onClick={() => {
+                            setAssignInitial(row);
+                            setAssignOpen(true);
+                          }}
+                        >
+                          Edit
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -396,6 +384,70 @@ export default function RolesPage() {
           window.setTimeout(() => setBanner(''), 5000);
         }}
       />
+
+      {viewPermsRow ? (
+        <div
+          className="modal-backdrop modal-backdrop-stack"
+          onClick={() => setViewPermsRow(null)}
+          role="presentation"
+        >
+          <div
+            className="modal-panel modal-panel-center"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="view-perms-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h2 id="view-perms-title">
+                Permissions · {fullName(viewPermsRow)}
+              </h2>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setViewPermsRow(null)}
+              >
+                Close
+              </button>
+            </div>
+            <p className="muted" style={{ marginTop: 0 }}>
+              Role:{' '}
+              {String(viewPermsRow.role || '').toLowerCase() || viewPermsRow.role || '—'}
+            </p>
+            {String(viewPermsRow.role || '').toLowerCase() === 'ceo' ? (
+              <div className="role-perms-list">
+                <div className="role-perms-item role-perms-item-summary">
+                  Full access (all permissions)
+                </div>
+              </div>
+            ) : String(viewPermsRow.role || '').toLowerCase() === 'manager' ? (
+              <div className="role-perms-list">
+                <div className="role-perms-item role-perms-item-summary">
+                  Full access except Sales Targets
+                </div>
+              </div>
+            ) : Array.isArray(viewPermsRow.permissions) &&
+              viewPermsRow.permissions.length > 0 ? (
+              <ul className="role-perms-list">
+                {viewPermsRow.permissions.map((key) => {
+                  const scope = viewPermsRow.scopes?.[key];
+                  const label = permissionChipLabel(key, scope);
+                  return (
+                    <li key={key} className="role-perms-item" title={label}>
+                      <span className="role-perms-dot" aria-hidden="true" />
+                      <span className="role-perms-label">{label}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <div className="role-perms-list">
+                <div className="role-perms-item role-perms-item-empty">None</div>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }

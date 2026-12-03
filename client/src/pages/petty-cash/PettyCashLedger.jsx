@@ -3,8 +3,10 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import api from '../../api/client';
 import { BRANCH_OPTIONS } from '../../constants/branches';
+import { useAuthUser } from '../../context/AuthUserContext';
 import { useFlashSuccess } from '../../utils/successPopup';
 import './PettyCashDashboard.css';
+import { forcePcSecurityLogout } from './pcSecurity';
 
 function formatMoney(n) {
   const v = Number(n) || 0;
@@ -191,6 +193,7 @@ const emptyForm = () => ({
  * @param {{ mode: 'mine' | 'holder', holderUserId?: string|number, backTo?: string }} props
  */
 export default function PettyCashLedger({ mode, holderUserId, backTo }) {
+  const { logout } = useAuthUser();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [owner, setOwner] = useState(null);
@@ -264,13 +267,20 @@ export default function PettyCashLedger({ mode, holderUserId, backTo }) {
       setSummary(nextSummary);
       setCanEdit(Boolean(data.can_edit));
     } catch (err) {
+      if (
+        mode === 'holder' &&
+        (err.response?.status === 403 || err.response?.status === 401)
+      ) {
+        forcePcSecurityLogout({ logout });
+        return;
+      }
       setError(err.response?.data?.message || 'Failed to load petty cash.');
       setEntries([]);
       setFundAdditions([]);
     } finally {
       setLoading(false);
     }
-  }, [mode, holderUserId, month]);
+  }, [mode, holderUserId, month, logout]);
 
   useEffect(() => {
     load();
